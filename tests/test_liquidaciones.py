@@ -102,3 +102,23 @@ def test_base_antigua_sin_columnas_se_migra(tmp_path):
     fila = g.listar()[0]
     assert fila["total_app"] is None and fila["terminado"] == 0
     assert g.editar_total(fila["id"], 10) is True
+
+
+def test_la_clave_exige_minimo_6_caracteres(tmp_path):
+    g = _gestor(tmp_path)
+    with pytest.raises(ValueError):
+        g.crear_o_cambiar_clave("12345")
+    g.crear_o_cambiar_clave("123456")
+    assert g.tiene_clave()
+
+
+def test_filtro_por_mes(tmp_path):
+    g = _gestor(tmp_path)
+    with g._con() as con:
+        con.execute("UPDATE liquidaciones SET creado_en = '2026-11-20T10:00:00' WHERE especialidad = 'urologia'")
+        con.execute("UPDATE liquidaciones SET creado_en = '2026-12-02T10:00:00' WHERE especialidad = 'ortopedia'")
+        con.commit()
+    assert g.meses() == ["2026-12", "2026-11"]
+    assert [f["especialidad"] for f in g.listar(mes="2026-11")] == ["urologia"]
+    assert [f["especialidad"] for f in g.listar("ortopedia", mes="2026-12")] == ["ortopedia"]
+    assert g.listar("ortopedia", mes="2026-11") == []

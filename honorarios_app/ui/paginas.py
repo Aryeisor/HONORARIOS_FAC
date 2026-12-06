@@ -40,6 +40,20 @@ def _tabla(parent, columnas, altura=8):
     return marco, tree
 
 
+TODOS_LOS_MESES = "Todos los meses"
+_MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+          "noviembre", "diciembre"]
+
+
+def nombre_mes(aaaa_mm):
+    """'2026-12' -> 'Diciembre 2026'."""
+    try:
+        anio, mes = aaaa_mm.split("-")
+        return f"{_MESES[int(mes) - 1].capitalize()} {anio}"
+    except Exception:
+        return aaaa_mm
+
+
 def _opciones_filtro():
     return [("Todas", "Todas")] + [(c, obtener(c).nombre) for c in claves()]
 
@@ -320,11 +334,25 @@ class PaginaHistorial(ttk.Frame):
 
         filtros = ttk.Frame(tarjeta, style="White.TFrame")
         filtros.pack(fill="x", pady=(0, 8))
+        grupo_esp = ttk.Frame(filtros, style="White.TFrame")
+        grupo_esp.pack(side="left")
+        ttk.Label(grupo_esp, text="Especialidad", style="CardText.TLabel").pack(anchor="w", pady=(0, 3))
         self.filtro = tk.StringVar(value="Todas")
-        Segmentado(filtros, self.filtro, _opciones_filtro(), comando=self.refrescar).pack(side="left")
+        Segmentado(grupo_esp, self.filtro, _opciones_filtro(), comando=self.refrescar).pack(anchor="w")
+        grupo_est = ttk.Frame(filtros, style="White.TFrame")
+        grupo_est.pack(side="left", padx=(24, 0))
+        ttk.Label(grupo_est, text="Estado", style="CardText.TLabel").pack(anchor="w", pady=(0, 3))
         self.estado = tk.StringVar(value="todas")
-        Segmentado(filtros, self.estado, [("todas", "Todas"), ("edicion", "En edición"), ("terminado", "Terminadas")],
-                   comando=self.refrescar).pack(side="left", padx=(24, 0))
+        Segmentado(grupo_est, self.estado, [("todas", "Todas"), ("edicion", "En edición"), ("terminado", "Terminadas")],
+                   comando=self.refrescar).pack(anchor="w")
+        grupo_mes = ttk.Frame(filtros, style="White.TFrame")
+        grupo_mes.pack(side="left", padx=(24, 0))
+        ttk.Label(grupo_mes, text="Mes en que se liquidó", style="CardText.TLabel").pack(anchor="w", pady=(0, 3))
+        self.mes = tk.StringVar(value=TODOS_LOS_MESES)
+        self.combo_mes = ttk.Combobox(grupo_mes, textvariable=self.mes, state="readonly", width=18,
+                                      values=[TODOS_LOS_MESES])
+        self.combo_mes.pack(anchor="w", ipady=3)
+        self.combo_mes.bind("<<ComboboxSelected>>", lambda e: self.refrescar())
 
         self.resumen = tk.StringVar()
         ttk.Label(tarjeta, textvariable=self.resumen, style="CardTitle.TLabel").pack(anchor="w", pady=(4, 8))
@@ -369,11 +397,23 @@ class PaginaHistorial(ttk.Frame):
             return texto_json
         return " | ".join(f"{NOMBRES_CONCEPTO.get(k, k)}: {_pct(v)}" for k, v in datos.items())
 
+    def _cargar_meses(self, gestor):
+        """Llena la lista de meses con los que ya tienen liquidaciones (crece sola con el tiempo)."""
+        self._meses = {nombre_mes(m): m for m in gestor.meses()}
+        valores = [TODOS_LOS_MESES] + list(self._meses)
+        self.combo_mes.configure(values=valores)
+        if self.mes.get() not in valores:
+            self.mes.set(TODOS_LOS_MESES)
+
+    def _mes_elegido(self):
+        return self._meses.get(self.mes.get())
+
     def refrescar(self, conservar=None):
         gestor = get_gestor_liquidaciones()
+        self._cargar_meses(gestor)
         esp = None if self.filtro.get() == "Todas" else self.filtro.get()
         estado = None if self.estado.get() == "todas" else self.estado.get()
-        filas = gestor.listar(esp, estado)
+        filas = gestor.listar(esp, estado, self._mes_elegido())
         self.tabla.delete(*self.tabla.get_children())
         self._filas = {}
         for f in filas:
@@ -475,7 +515,7 @@ class PaginaHistorial(ttk.Frame):
         campos = ([("Clave actual", True)] if existe else []) + [("Clave nueva", True), ("Repita la clave nueva", True)]
         valores = pedir_valores(
             self, "Cambiar clave" if existe else "Crear clave",
-            "La clave sirve para reabrir liquidaciones Terminadas. Mínimo 4 caracteres. "
+            "La clave sirve para reabrir liquidaciones Terminadas. Mínimo 6 caracteres. "
             "No se puede recuperar: guárdela en un lugar seguro.", campos, boton="Guardar")
         if not valores:
             return

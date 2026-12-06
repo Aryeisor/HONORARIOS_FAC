@@ -68,7 +68,7 @@ class AppShell:
             self.botones[clave] = b
         self.boton_modo = tk.Button(self.menu, anchor="w", relief="flat", bd=0, padx=18, pady=10,
                                     font=("Segoe UI", 10), cursor="hand2", command=self.alternar_modo)
-        self.boton_modo.pack(side="bottom", fill="x", pady=(0, 12))
+        self.boton_modo.pack(fill="x", pady=(14, 0))
 
         marcos = {c: ttk.Frame(self.area, style="App.TFrame") for c, _ in self.PAGINAS}
         for m in marcos.values():
@@ -102,7 +102,21 @@ class AppShell:
         self.liquidar._load_specialty_percentage()
 
     def alternar_modo(self):
-        self.aplicar_modo(alternar(self.modo))
+        """Cubre la pantalla con un aviso mientras se redibuja, para que el usuario no vea el cambio a pedazos."""
+        nuevo = alternar(self.modo)
+        p = PALETAS[nuevo]
+        texto = "Cambiando a modo oscuro…" if nuevo == MODO_OSCURO else "Cambiando a modo claro…"
+        velo = tk.Frame(self.root, bg=p["fondo"])
+        velo.place(x=0, y=0, relwidth=1, relheight=1)
+        tk.Label(velo, text=texto, bg=p["fondo"], fg=p["titulo"], font=("Segoe UI", 16, "bold")).place(
+            relx=0.5, rely=0.5, anchor="center")
+        velo.lift()
+        self.root.update()
+        try:
+            self.aplicar_modo(nuevo)
+            self.root.update_idletasks()
+        finally:
+            self.root.after(350, velo.destroy)
 
     def aplicar_modo(self, modo, guardar=True):
         self.modo = modo

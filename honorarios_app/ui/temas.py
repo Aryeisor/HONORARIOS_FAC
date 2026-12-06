@@ -28,7 +28,7 @@ PALETAS = {
         "titulo": "#E6F1EF", "subtitulo": "#9AB0AD", "texto": "#B7C7C5", "campo": "#CBD8D6",
         "metrica_valor": "#F1F7F6", "metrica_etiqueta": "#8FA6A3",
         "primario": "#3F9E90", "primario_texto": "#FFFFFF", "primario_hover": "#4DB0A1", "primario_press": "#35877B",
-        "secundario": "#2C3D42", "secundario_hover": "#36494F", "secundario_press": "#40565D",
+        "secundario": "#3B5159", "secundario_hover": "#486570", "secundario_press": "#557683",
         "hint": "#6FD3C3", "ok": "#6EE7B7", "error": "#FCA5A5", "aviso": "#FCD34D",
         "menu": "#0B1214", "menu_texto": "#E6F1EF", "menu_activo": "#1C272B",
         "info_bg": "#1B2B3C", "info_borde": "#6A9BD1", "info_texto": "#CFE2F6",
