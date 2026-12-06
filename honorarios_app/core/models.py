@@ -15,3 +15,5 @@ class ProcessResult:
     total_pedir: float = 0.0
     # Avisos que no bloquean la liquidación pero la contadora debe ver.
     avisos: List[str] = field(default_factory=list)
+    # Filas de PRE con observación (Sin tarifa, Sin porcentaje, Porcentaje no esperado); ver core/observaciones.py.
+    observaciones: List[dict] = field(default_factory=list)

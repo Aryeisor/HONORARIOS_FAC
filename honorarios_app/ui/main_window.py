@@ -13,10 +13,12 @@ from honorarios_app.config.settings import (
     set_specialty_settings,
 )
 from honorarios_app.core.errors import HosvireportIncompletoError
+from honorarios_app.core.observaciones import resumen as resumen_observaciones
 from honorarios_app.core.processor import process_excel
 from honorarios_app.core.verificacion import verificar_archivo
 from honorarios_app.specialties.registro import claves, obtener
 from honorarios_app.ui.componentes import Banner, Segmentado
+from honorarios_app.ui.dialogo_observaciones import DialogoObservaciones
 from honorarios_app.ui.temas import MODO_CLARO, PALETAS
 
 
@@ -319,7 +321,7 @@ class MainWindow:
         buttons = ttk.Frame(card, style="White.TFrame")
         buttons.grid(row=5, column=0, columnspan=3, sticky="ew")
         buttons.columnconfigure(0, weight=2, uniform="acciones")
-        buttons.columnconfigure((1, 2, 3, 4), weight=1, uniform="acciones")
+        buttons.columnconfigure((1, 2, 3, 4, 5), weight=1, uniform="acciones")
 
         self.btn_process = ttk.Button(buttons, text="Procesar archivo", style="Primary.TButton", command=self.process)
         self.btn_process.grid(row=0, column=0, sticky="ew", padx=(0, 8))
@@ -330,7 +332,10 @@ class MainWindow:
         self.btn_open_last = ttk.Button(buttons, text="Abrir último", style="Secondary.TButton", command=self.open_last_generated)
         self.btn_open_last.grid(row=0, column=3, sticky="ew", padx=4)
         self.btn_copy_summary = ttk.Button(buttons, text="Copiar resumen", style="Secondary.TButton", command=self.copy_summary)
-        self.btn_copy_summary.grid(row=0, column=4, sticky="ew", padx=(4, 0))
+        self.btn_copy_summary.grid(row=0, column=4, sticky="ew", padx=4)
+        self.btn_observaciones = ttk.Button(buttons, text="Ver observaciones", style="Secondary.TButton",
+                                            command=self.ver_observaciones, state="disabled")
+        self.btn_observaciones.grid(row=0, column=5, sticky="ew", padx=(4, 0))
 
         progress_frame = ttk.Frame(card, style="White.TFrame")
         progress_frame.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(12, 0))
@@ -572,6 +577,20 @@ class MainWindow:
         filename = f"PEDIR FAC_{specialty}_{name_without_ext}.xlsx"
         return os.path.join(folder, filename)
 
+    def ver_observaciones(self):
+        if self.last_result and self.last_result.observaciones:
+            DialogoObservaciones(self.parent, self.last_result.observaciones)
+
+    def _mostrar_resultado(self, result):
+        """Deja a la vista lo que la contadora debe revisar antes de entregar."""
+        obs = result.observaciones
+        self.btn_observaciones.configure(state="normal" if obs else "disabled")
+        if obs:
+            self.banner.mostrar("aviso", f"Liquidación lista, con filas para revisar ({len(obs)})",
+                                f"{resumen_observaciones(obs)}. Pulse «Ver observaciones» para ver cuáles son.")
+        else:
+            self.banner.mostrar("ok", "Liquidación lista, sin observaciones pendientes.")
+
     def clear_fields(self):
         self.input_var.set("")
         self.output_var.set("")
@@ -580,6 +599,7 @@ class MainWindow:
         self.status_var.set("Listo para procesar.")
         self.output_auto = True
         self.last_result = None
+        self.btn_observaciones.configure(state="disabled")
         self.metric_pre.config(text="0")
         self.metric_pedir.config(text="0")
         self.metric_estado.config(text="LISTO")
@@ -865,6 +885,7 @@ class MainWindow:
     def _finalizar_proceso(self, result, payment_data, especialidad):
         try:
             self.last_result = result
+            self._mostrar_resultado(result)
             self._registrar_liquidacion(result, payment_data, especialidad)
             current_settings = get_specialty_settings(especialidad)
 
