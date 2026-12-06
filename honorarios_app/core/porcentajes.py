@@ -45,7 +45,28 @@ CREATE TABLE IF NOT EXISTS liquidaciones (
     archivo_entrada TEXT,
     archivo_salida TEXT,
     porcentajes TEXT NOT NULL,
-    pre INTEGER, pedir INTEGER, amarillo INTEGER, anulados INTEGER, duplicados INTEGER
+    pre INTEGER, pedir INTEGER, amarillo INTEGER, anulados INTEGER, duplicados INTEGER,
+    total_app REAL,
+    total_pagado REAL,
+    terminado INTEGER NOT NULL DEFAULT 0,
+    terminado_en TEXT
+);
+CREATE TABLE IF NOT EXISTS clave_historial (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    sal TEXT NOT NULL,
+    huella TEXT NOT NULL,
+    iteraciones INTEGER NOT NULL,
+    cambiada_en TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auditoria_liquidaciones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    liquidacion_id INTEGER,
+    accion TEXT NOT NULL,
+    valor_anterior TEXT,
+    valor_nuevo TEXT,
+    detalle TEXT,
+    fecha TEXT NOT NULL,
+    usuario TEXT NOT NULL
 );
 """
 
@@ -78,6 +99,12 @@ class RepositorioPorcentajes:
             os.makedirs(carpeta, exist_ok=True)
         with closing(self._conectar()) as con, con:
             con.executescript(_ESQUEMA)
+            # Bases creadas antes de existir el total pagado: se agregan las columnas que falten.
+            existentes = {r["name"] for r in con.execute("PRAGMA table_info(liquidaciones)")}
+            for columna, definicion in (("total_app", "REAL"), ("total_pagado", "REAL"),
+                                        ("terminado", "INTEGER NOT NULL DEFAULT 0"), ("terminado_en", "TEXT")):
+                if columna not in existentes:
+                    con.execute(f"ALTER TABLE liquidaciones ADD COLUMN {columna} {definicion}")
         self._sembrar(porcentajes_iniciales or {}, ruta_settings_json)
 
     def _conectar(self):
@@ -141,6 +168,30 @@ class RepositorioPorcentajes:
         valores = {c: self.vigente(especialidad, c, fecha) for c in conceptos}
         return {c: v for c, v in valores.items() if v is not None}
 
+    def detalle_vigentes(self, fecha=None):
+        """Filas para mostrar: especialidad, concepto, valor y desde cuándo rige, hoy o en ``fecha``."""
+        fecha = fecha or _hoy()
+        with closing(self._conectar()) as con:
+            pares = [(r["especialidad"], r["concepto"]) for r in con.execute(
+                "SELECT DISTINCT especialidad, concepto FROM porcentajes ORDER BY especialidad, concepto")]
+            filas = []
+            for esp, con_ in pares:
+                f = con.execute(
+                    "SELECT valor, vigente_desde FROM porcentajes WHERE especialidad = ? AND concepto = ? "
+                    "AND vigente_desde <= ? ORDER BY vigente_desde DESC LIMIT 1", (esp, con_, fecha)).fetchone()
+                if f:
+                    filas.append({"especialidad": esp, "concepto": con_, "valor": f["valor"],
+                                  "vigente_desde": f["vigente_desde"]})
+        return filas
+
+    def programados(self, fecha=None):
+        """Cambios con vigencia futura que aún no rigen."""
+        fecha = fecha or _hoy()
+        with closing(self._conectar()) as con:
+            return [dict(r) for r in con.execute(
+                "SELECT especialidad, concepto, valor, vigente_desde FROM porcentajes "
+                "WHERE vigente_desde > ? ORDER BY vigente_desde", (fecha,))]
+
     def historial(self, especialidad=None):
         sql = "SELECT * FROM historial_porcentajes"
         args = ()
@@ -149,6 +200,18 @@ class RepositorioPorcentajes:
             args = (especialidad,)
         with closing(self._conectar()) as con:
             return [dict(r) for r in con.execute(sql + " ORDER BY id", args)]
+
+    def respaldar(self, carpeta=None, conservar=20):
+        """Copia de seguridad de la base antes de un cambio. Devuelve la ruta del respaldo."""
+        carpeta = carpeta or os.path.join(os.path.dirname(self.ruta_db), "respaldos")
+        os.makedirs(carpeta, exist_ok=True)
+        destino = os.path.join(carpeta, f"porcentajes_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}.db")
+        with closing(self._conectar()) as origen, closing(sqlite3.connect(destino)) as copia:
+            origen.backup(copia)
+        viejos = sorted(f for f in os.listdir(carpeta) if f.startswith("porcentajes_") and f.endswith(".db"))
+        for f in viejos[:-conservar]:
+            os.remove(os.path.join(carpeta, f))
+        return destino
 
     # ---- escritura ----
     def cambiar(self, especialidad, concepto, valor, vigente_desde=None, origen="cambio manual"):
@@ -162,13 +225,15 @@ class RepositorioPorcentajes:
         return True
 
     def registrar_liquidacion(self, especialidad, porcentajes, archivo_entrada="", archivo_salida="",
-                              pre=0, pedir=0, amarillo=0, anulados=0, duplicados=0):
+                              pre=0, pedir=0, amarillo=0, anulados=0, duplicados=0, total_app=None):
         with closing(self._conectar()) as con, con:
             con.execute(
                 "INSERT INTO liquidaciones (creado_en, usuario, especialidad, archivo_entrada, archivo_salida, "
-                "porcentajes, pre, pedir, amarillo, anulados, duplicados) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                "porcentajes, pre, pedir, amarillo, anulados, duplicados, total_app, total_pagado) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (_ahora(), _usuario(), especialidad, str(archivo_entrada), str(archivo_salida),
-                 json.dumps(porcentajes, sort_keys=True), pre, pedir, amarillo, anulados, duplicados),
+                 json.dumps(porcentajes, sort_keys=True), pre, pedir, amarillo, anulados, duplicados,
+                 total_app, total_app),
             )
 
     def liquidaciones(self, especialidad=None):

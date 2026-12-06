@@ -1,5 +1,6 @@
 import os
 
+from honorarios_app.core.liquidaciones import GestorLiquidaciones
 from honorarios_app.core.porcentajes import RepositorioPorcentajes
 from honorarios_app.specialties.registro import ESPECIALIDADES, obtener
 
@@ -52,6 +53,10 @@ def set_specialty_settings(specialty_name: str, settings_dict: dict, vigente_des
     repo = get_repositorio()
     for concepto, valor in settings_dict.items():
         repo.cambiar(specialty_name, concepto, valor, vigente_desde=vigente_desde)
+
+
+def get_gestor_liquidaciones() -> GestorLiquidaciones:
+    return GestorLiquidaciones(get_repositorio())
 
 
 def registrar_liquidacion(especialidad, porcentajes, **datos):

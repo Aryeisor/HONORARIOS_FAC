@@ -149,3 +149,20 @@ def test_conteos_reales_sin_cuadros_de_totales(tmp_path):
     assert (resultado.pre_rows, resultado.pedir_rows) == (2, 2)
     assert (resultado.amarillo_rows, resultado.anulados_rows, resultado.duplicados_rows) == (0, 0, 0)
     assert load_workbook(salida)["PRE"].max_row > 3  # la hoja sí trae el cuadro de totales
+
+
+
+def test_total_pedir_es_la_suma_de_vlr_a_autorizar_de_pedir_fac(tmp_path):
+    wb = _libro(
+        [_fila("F1", "P1"), _fila("F2", "P2")],
+        [["123", "F1", "P1", "2026-05-08", "CIRUJANO", 1], ["123", "F2", "P2", "2026-05-08", "CIRUJANO", 1]],
+    )
+    resultado, salida = _procesar(tmp_path, wb)
+    hoja = load_workbook(salida)["PEDIR FAC"]
+    columna = [c.value for c in hoja[1]].index("VLR. A AUTORIZAR") + 1
+    suma = sum(
+        hoja.cell(r, columna).value for r in range(2, 2 + resultado.pedir_rows)
+        if isinstance(hoja.cell(r, columna).value, (int, float))
+    )
+    assert resultado.total_pedir == suma
+    assert resultado.total_pedir > 0
