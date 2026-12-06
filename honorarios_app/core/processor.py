@@ -11,6 +11,7 @@ from honorarios_app.core.excel_utils import (
 from honorarios_app.core.errors import HosvireportIncompletoError
 from honorarios_app.core.hoja_original import copiar_hoja_original
 from honorarios_app.core.models import ProcessResult
+from honorarios_app.core.observaciones import extraer as extraer_observaciones
 from honorarios_app.core.output_writer import (
     add_pedir_fact_summary_box,
     add_pre_summary_box,
@@ -409,6 +410,13 @@ def process_excel(
         sheet0_name=ws_original.title,
         total_pedir=_total_pedir(pedir_rows_final, idx_vlr_aut),
         avisos=avisos,
+        observaciones=extraer_observaciones(
+            pre_rows_final,
+            idx_obs=len(base_headers) + (calc_headers.index("OBS") if "OBS" in calc_headers else len(calc_headers) - 1),
+            idx_factura=col_no_fac - 1 if col_no_fac else None,
+            idx_paciente=col_nombre_paciente - 1 if col_nombre_paciente else None,
+            idx_codigo=col_cod_proc - 1 if col_cod_proc else None,
+        ),
     )
 
     if solo_validar:
