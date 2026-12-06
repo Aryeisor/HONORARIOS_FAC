@@ -17,7 +17,7 @@ from datetime import datetime
 from honorarios_app.core.porcentajes import _ahora, _usuario
 
 ITERACIONES = 200_000
-LARGO_MINIMO_CLAVE = 4
+LARGO_MINIMO_CLAVE = 6
 
 
 class LiquidacionTerminada(RuntimeError):
@@ -70,9 +70,20 @@ class GestorLiquidaciones:
         return closing(self.repo._conectar())
 
     # ---- lectura ----
-    def listar(self, especialidad=None, estado=None):
-        """Más recientes primero. ``estado``: None, 'edicion' o 'terminado'."""
+    def meses(self):
+        """Meses (AAAA-MM) en los que se hizo alguna liquidación, del más reciente al más antiguo."""
+        with self._con() as con:
+            filas = con.execute(
+                "SELECT DISTINCT substr(creado_en, 1, 7) AS mes FROM liquidaciones "
+                "WHERE creado_en IS NOT NULL ORDER BY mes DESC").fetchall()
+        return [f["mes"] for f in filas if f["mes"]]
+
+    def listar(self, especialidad=None, estado=None, mes=None):
+        """Más recientes primero. ``estado``: None, 'edicion' o 'terminado'. ``mes``: 'AAAA-MM' en que se liquidó."""
         cond, args = [], []
+        if mes:
+            cond.append("substr(creado_en, 1, 7) = ?")
+            args.append(mes)
         if especialidad:
             cond.append("especialidad = ?")
             args.append(especialidad)
