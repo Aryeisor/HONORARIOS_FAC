@@ -1,21 +1,9 @@
 import json
 import os
 
-DEFAULT_SETTINGS = {
-    "ortopedia": {
-        "payment_pct": 0.70
-    },
-    "urologia": {
-        "payment_pct": 0.90
-    },
-    "cardiologia": {
-        "consulta_pct": 0.90,
-        "procedimiento_pct": 0.36
-    },
-    "fonoaudiologia": {
-        "payment_pct": 0.70
-    },
-}
+from honorarios_app.specialties.registro import ESPECIALIDADES, obtener
+
+DEFAULT_SETTINGS = {clave: dict(e.porcentajes_base) for clave, e in ESPECIALIDADES.items()}
 
 
 def get_app_config_dir():
@@ -87,14 +75,14 @@ def set_specialty_settings(specialty_name: str, settings_dict: dict):
 def get_specialty_base_pct(specialty_name: str) -> float:
     settings = get_specialty_settings(specialty_name)
 
-    if specialty_name == "cardiologia":
+    if obtener(specialty_name).porcentaje_doble:
         return settings.get("consulta_pct", 0.90)
 
     return settings.get("payment_pct", 0.70)
 
 
 def set_specialty_base_pct(specialty_name: str, pct: float):
-    if specialty_name == "cardiologia":
+    if obtener(specialty_name).porcentaje_doble:
         current = get_specialty_settings(specialty_name)
         set_specialty_settings(
             specialty_name,

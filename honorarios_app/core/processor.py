@@ -17,7 +17,7 @@ from honorarios_app.core.output_writer import (
     autofit_columns,
     style_header,
 )
-from honorarios_app.services.specialty_factory import get_specialty
+from honorarios_app.specialties.registro import obtener
 
 # Orden fijo de las hojas de salida (Sheet0 va primero y se agrega al final del proceso).
 ORDEN_HOJAS_SALIDA = ["ANULADOS", "AMARILLO", "DUPLICADOS", "PRE", "PEDIR FAC"]
@@ -53,16 +53,14 @@ def process_excel(
             except Exception:
                 pass
 
-    specialty = get_specialty(especialidad)
-    requires_hosvireport = getattr(
-        specialty,
-        "requires_hosvireport",
-        especialidad != "cardiologia",
-    )
+    info = obtener(especialidad)
+    specialty = info.clase()
+    requires_hosvireport = info.exige_hosvireport
+    porcentaje_doble = info.porcentaje_doble
 
     # Configuración de porcentajes
     if payment_cfg is None:
-        if especialidad == "cardiologia":
+        if porcentaje_doble:
             payment_cfg = {
                 "consulta_pct": getattr(specialty, "default_consulta_pct", 0.90),
                 "procedimiento_pct": getattr(specialty, "default_procedimiento_pct", 0.36),
@@ -185,7 +183,7 @@ def process_excel(
             extra_sheets[sheet_name] = ws_extra
 
     # Encabezados calculados por especialidad
-    if especialidad == "cardiologia":
+    if porcentaje_doble:
         calc_headers = specialty.get_calc_headers(payment_cfg=payment_cfg)
     else:
         calc_headers = specialty.get_calc_headers(payment_pct=payment_cfg.get("payment_pct"))
@@ -296,7 +294,7 @@ def process_excel(
             hosvi_usados=hosvi_usados,
         )
 
-        if especialidad == "cardiologia":
+        if porcentaje_doble:
             row_kwargs["payment_cfg"] = payment_cfg
         else:
             row_kwargs["payment_pct"] = payment_cfg.get("payment_pct")

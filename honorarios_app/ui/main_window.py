@@ -10,6 +10,7 @@ from datetime import datetime
 from honorarios_app.config.settings import get_specialty_settings, set_specialty_settings
 from honorarios_app.core.errors import HosvireportIncompletoError
 from honorarios_app.core.processor import process_excel
+from honorarios_app.specialties.registro import claves, obtener
 
 
 APP_TITLE = "Honorarios Médicos Por Facturado"
@@ -302,7 +303,7 @@ class MainWindow:
         self.combo_specialty = ttk.Combobox(
             top_row_frame,
             textvariable=self.specialty_var,
-            values=["ortopedia", "urologia", "cardiologia", "fonoaudiologia"],
+            values=claves(),
             state="readonly",
             width=22,
         )
@@ -497,7 +498,7 @@ class MainWindow:
     def _toggle_percentage_mode(self):
         specialty = self.specialty_var.get().strip().lower()
 
-        if specialty == "cardiologia":
+        if obtener(specialty).porcentaje_doble:
             self.simple_pct_frame.grid_remove()
             self.cardio_pct_frame.grid()
         else:
@@ -508,7 +509,7 @@ class MainWindow:
         specialty = self.specialty_var.get().strip().lower()
         settings = get_specialty_settings(specialty)
 
-        if specialty == "cardiologia":
+        if obtener(specialty).porcentaje_doble:
             consulta_pct = settings.get("consulta_pct", 0.90)
             proced_pct = settings.get("procedimiento_pct", 0.36)
 
@@ -525,13 +526,10 @@ class MainWindow:
     def _get_required_sheets_for_specialty(self, specialty: str):
         specialty = (specialty or "").strip().lower()
 
-        if specialty in ("ortopedia", "urologia"):
-            return ["COOSALUD", "HOSVIREPORT"]
-
-        if specialty in ("cardiologia", "fonoaudiologia"):
-            return ["COOSALUD"]
-
-        return []
+        try:
+            return list(obtener(specialty).hojas_requeridas)
+        except ValueError:
+            return []
 
     def _get_resource_path(self, relative_path: str):
         if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
@@ -577,7 +575,7 @@ class MainWindow:
     def _build_payment_payload(self):
         specialty = self.specialty_var.get().strip().lower()
 
-        if specialty == "cardiologia":
+        if obtener(specialty).porcentaje_doble:
             consulta_pct = self._get_percent_value(
                 self.update_consulta_pct_var.get(),
                 "el porcentaje de consultas/cuidados",
@@ -800,7 +798,7 @@ class MainWindow:
 
         specialty = self.specialty_var.get().strip().lower()
 
-        if specialty == "cardiologia":
+        if obtener(specialty).porcentaje_doble:
             pct_info = (
                 f"Consultas/Cuidados: {self.update_consulta_pct_var.get()}%\n"
                 f"Procedimientos: {self.update_proced_pct_var.get()}%"
@@ -890,7 +888,7 @@ class MainWindow:
                 return
 
             avisos = []
-            if specialty in ("ortopedia", "urologia"):
+            if obtener(specialty).exige_hosvireport:
                 self.log("Validando que todos los procedimientos estén en HOSVIREPORT...")
                 self.root.update_idletasks()
                 try:
@@ -925,7 +923,7 @@ class MainWindow:
                     "- Archivo accesible\n"
                     "- Hojas requeridas detectadas\n"
                     "- Estructura mínima compatible\n"
-                    + ("- HOSVIREPORT completa para los procedimientos a liquidar\n" if specialty in ("ortopedia", "urologia") else "")
+                    + ("- HOSVIREPORT completa para los procedimientos a liquidar\n" if obtener(specialty).exige_hosvireport else "")
                     + ("\n" + self._texto_avisos(avisos) + "\n" if avisos else "")
                     + "\nPuede continuar con el procesamiento."
                 ),
