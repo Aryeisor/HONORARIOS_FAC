@@ -1,16 +1,19 @@
 import re
 
 from honorarios_app.core.common import (
-    get_col,
     norm,
-    normalize_datetime_key,
     normalize_fac,
     to_number,
+)
+from honorarios_app.core.reglas_comunes import (
+    CruceHosvireportMixin,
+    detectar_anulados,
+    filtrar_duplicados_consulta,
 )
 from honorarios_app.specialties.base import SpecialtyBase
 
 
-class UrologiaRules(SpecialtyBase):
+class UrologiaRules(CruceHosvireportMixin, SpecialtyBase):
     contratos_aplican = {"COOSALUD00225", "COOSALUD00125"}
     consulta_re = re.compile(
         r"\b(CONSULTA|INTERCONSULTA|JUNTA\s+MEDICA|EQUIPO\s+INTERDISCIPLINARIO)\b",
@@ -45,229 +48,35 @@ class UrologiaRules(SpecialtyBase):
         }
 
     def detect_anulable_rows(self, ws_original, header_row, col_map):
-        col_no_fac = get_col(col_map, "NO FAC", "NUM FAC", "NÂ° FAC", "FACTURA")
-        col_cod_proc = get_col(col_map, "CODIGO PROCEDIMIENTO", "COD PROCEDIMIENTO", "CODIGO PROC", "COD_PROCED", "COD")
-        col_proc = get_col(col_map, "PROCEDIMIENTO")
-        col_saldo = get_col(col_map, "SALDO")
-        col_id_pac = get_col(
+        # Variante de Urología: la clave incluye el código y la excepción exige saldos de signo opuesto.
+        return detectar_anulados(
+            ws_original,
+            header_row,
             col_map,
-            "IDENTIFICACION PACIENTE", "IDENTIFICACION_PACIENTE",
-            "ID PACIENTE", "DOC PACIENTE", "DOCUMENTO PACIENTE", "IDENTIFICACION"
+            alias_factura=("NO FAC", "NUM FAC", "NÂ° FAC", "FACTURA"),
+            usar_codigo=True,
+            exigir_clave_completa=True,
+            exigir_signos_opuestos=True,
         )
 
-        anulable_rows = set()
-
-        if all(c is not None for c in [col_no_fac, col_proc, col_saldo, col_id_pac]):
-            groups = {}
-
-            for r in range(header_row + 1, ws_original.max_row + 1):
-                no_fac_val = ws_original.cell(r, col_no_fac).value
-                cod_proc_val = ws_original.cell(r, col_cod_proc).value if col_cod_proc else ""
-                proc_val = ws_original.cell(r, col_proc).value
-                id_pac_val = ws_original.cell(r, col_id_pac).value
-                saldo_val = ws_original.cell(r, col_saldo).value
-
-                key = (
-                    normalize_fac(no_fac_val),
-                    normalize_fac(id_pac_val),
-                    norm(proc_val),
-                    normalize_fac(cod_proc_val) if col_cod_proc else "",
-                )
-
-                if not all(key[:3]):
-                    continue
-
-                groups.setdefault(key, []).append({
-                    "row": r,
-                    "saldo": to_number(saldo_val),
-                })
-
-            for items in groups.values():
-                if len(items) < 2:
-                    continue
-
-                if abs(sum(it["saldo"] for it in items)) < 0.01:
-                    for it in items:
-                        anulable_rows.add(it["row"])
-
-            groups_without_fac = {}
-            for r in range(header_row + 1, ws_original.max_row + 1):
-                if r in anulable_rows:
-                    continue
-
-                cod_proc_val = ws_original.cell(r, col_cod_proc).value if col_cod_proc else ""
-                proc_val = ws_original.cell(r, col_proc).value
-                id_pac_val = ws_original.cell(r, col_id_pac).value
-                saldo_val = ws_original.cell(r, col_saldo).value
-
-                key = (
-                    normalize_fac(id_pac_val),
-                    norm(proc_val),
-                    normalize_fac(cod_proc_val) if col_cod_proc else "",
-                )
-
-                if not all(key[:2]):
-                    continue
-
-                groups_without_fac.setdefault(key, []).append({
-                    "row": r,
-                    "saldo": to_number(saldo_val),
-                })
-
-            for items in groups_without_fac.values():
-                if len(items) < 2:
-                    continue
-
-                saldos = [it["saldo"] for it in items]
-                has_positive = any(saldo > 0 for saldo in saldos)
-                has_negative = any(saldo < 0 for saldo in saldos)
-
-                if has_positive and has_negative and abs(sum(saldos)) < 0.01:
-                    for it in items:
-                        anulable_rows.add(it["row"])
-
-        return anulable_rows
-
-    def detect_duplicate_rows(self, ws_original, header_row, col_map):
-        col_nombre_pac = (
-            get_col(col_map, "NOMBRE DEL PACIENTE")
-            or get_col(col_map, "NOMBRE PACIENTE")
-            or get_col(col_map, "PACIENTE")
-            or get_col(col_map, "NOMBRE")
+    def filter_duplicate_consult_rows(
+        self, pre_rows_coo, pre_rows_other, pedir_rows_coo, pedir_rows_other, base_headers
+    ):
+        # Misma regla que Ortopedia (decisión de Miguel, 2026-12-06). Usa los patrones de
+        # Consulta/Cuidado de Ortopedia, no los de Urología, que siguen sirviendo para calcular.
+        return filtrar_duplicados_consulta(
+            pre_rows_coo,
+            pre_rows_other,
+            pedir_rows_coo,
+            pedir_rows_other,
+            base_headers,
         )
-        col_proc = get_col(col_map, "PROCEDIMIENTO")
-        col_fecha_serv = get_col(
-            col_map,
-            "FECHA DEL SERVICIO", "FECHA SERVICIO", "FECHA_PROCED", "FECHA PROCED", "FECHA"
-        )
-        col_saldo = get_col(col_map, "SALDO")
-
-        if any(c is None for c in [col_nombre_pac, col_proc, col_fecha_serv]):
-            return {}
-
-        anulable_rows = self.detect_anulable_rows(ws_original, header_row, col_map)
-        groups = {}
-        duplicate_rows = {}
-
-        def normalize_only_date(value):
-            if value is None:
-                return ""
-            s = str(value).strip()
-            return s.split(" ")[0]
-
-        for r in range(header_row + 1, ws_original.max_row + 1):
-            if r in anulable_rows:
-                continue
-
-            nombre_pac = norm(ws_original.cell(r, col_nombre_pac).value)
-            procedimiento = norm(ws_original.cell(r, col_proc).value)
-            fecha_serv = normalize_only_date(ws_original.cell(r, col_fecha_serv).value)
-
-            if not nombre_pac or not procedimiento or not fecha_serv:
-                continue
-
-            if not self.consulta_re.search(procedimiento):
-                continue
-
-            key = (nombre_pac, procedimiento, fecha_serv)
-            groups.setdefault(key, []).append({
-                "row": r,
-                "saldo": to_number(ws_original.cell(r, col_saldo).value) if col_saldo else 0.0,
-            })
-
-        for items in groups.values():
-            if len(items) < 2:
-                continue
-
-            saldos = [it["saldo"] for it in items]
-            if (
-                any(saldo > 0 for saldo in saldos)
-                and any(saldo < 0 for saldo in saldos)
-                and abs(sum(saldos)) < 0.01
-            ):
-                continue
-
-            for it in items[1:]:
-                duplicate_rows[it["row"]] = "Consulta/interconsulta duplicada en la misma fecha del servicio"
-
-        return duplicate_rows
 
     def _is_urologia_procedure(self, contrato, proc_text):
         is_aplica = contrato in self.contratos_aplican
         is_consulta = bool(self.consulta_re.search(proc_text))
         is_cuidados = bool(self.cuidados_re.search(proc_text))
         return is_aplica and (not is_consulta) and (not is_cuidados), is_consulta, is_cuidados
-
-    def _get_hosvi_match(
-        self,
-        no_fac_value,
-        cod_proc_value,
-        ws_original,
-        row_number,
-        col_map,
-        hosvi_by_fact,
-        hosvi_by_alt,
-        hosvi_cursor_fact,
-        hosvi_cursor_alt,
-        hosvi_usados=None,
-    ):
-        col_id_pac = get_col(
-            col_map,
-            "IDENTIFICACION PACIENTE", "IDENTIFICACION_PACIENTE",
-            "ID PACIENTE", "DOC PACIENTE", "DOCUMENTO PACIENTE", "IDENTIFICACION"
-        )
-        col_fecha_serv = get_col(
-            col_map,
-            "FECHA DEL SERVICIO", "FECHA SERVICIO", "FECHA_PROCED", "FECHA PROCED", "FECHA"
-        )
-
-        factura = normalize_fac(no_fac_value)
-        cod = normalize_fac(cod_proc_value)
-        doc_pac = normalize_fac(ws_original.cell(row_number, col_id_pac).value) if col_id_pac else ""
-        fecha_proc = normalize_datetime_key(ws_original.cell(row_number, col_fecha_serv).value) if col_fecha_serv else ""
-
-        rol = ""
-        pct = None
-        encontrado = False
-
-        key_fact = (factura, cod)
-        hos_list = hosvi_by_fact.get(key_fact, [])
-        pos = hosvi_cursor_fact.get(key_fact, 0)
-
-        if pos < len(hos_list):
-            hos = hos_list[pos]
-            hosvi_cursor_fact[key_fact] = pos + 1
-            rol = hos.get("rol", "")
-            pct = hos.get("pct", None)
-            encontrado = True
-            if hosvi_usados is not None:
-                hosvi_usados.add(hos.get("_id"))
-        else:
-            key_alt = (doc_pac, cod, fecha_proc)
-            hos_list_alt = hosvi_by_alt.get(key_alt, [])
-            pos_alt = hosvi_cursor_alt.get(key_alt, 0)
-
-            if pos_alt < len(hos_list_alt):
-                hos = hos_list_alt[pos_alt]
-                hosvi_cursor_alt[key_alt] = pos_alt + 1
-                rol = hos.get("rol", "")
-                pct = hos.get("pct", None)
-                encontrado = True
-                if hosvi_usados is not None:
-                    hosvi_usados.add(hos.get("_id"))
-
-        return rol, pct, encontrado
-
-    def _get_base_value(self, cod_proc_value, rol, tarifario):
-        cod = normalize_fac(cod_proc_value)
-        tarifa = tarifario.get(cod, {"cir": 0.0, "ayd2": 0.0})
-
-        if "CIR" in rol:
-            return tarifa["cir"]
-        if "AYUD" in rol and "2" in rol:
-            return tarifa["ayd2"]
-
-        return 0.0
 
     def _calculate_distribution(self, base_val, pct):
         b100 = b75 = b70 = b60 = b50 = 0.0
@@ -298,9 +107,6 @@ class UrologiaRules(SpecialtyBase):
 
         total = b100 + b75 + b70 + b60 + b50
         return b100, b75, b70, b60, b50, total, obs
-
-    def _calculate_clinic_value(self, total, payment_pct):
-        return total * payment_pct
 
     def process_row(
         self,

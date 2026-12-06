@@ -189,7 +189,6 @@ def test_urologia_detects_anulacion_with_different_invoices_and_code():
     rules = UrologiaRules()
 
     assert rules.detect_anulable_rows(ws, 1, col_map) == {2, 3}
-    assert rules.detect_duplicate_rows(ws, 1, col_map) == {}
 
 
 def test_ortopedia_filters_pre_and_pedir_fact_with_same_duplicate_indexes():
@@ -398,3 +397,53 @@ def test_urologia_anulados_have_priority_over_duplicates_with_different_invoices
     assert result["DUPLICADOS"].max_row == 1
     assert result["PRE"].max_row == 1
     assert result["PEDIR FAC"].max_row == 1
+
+
+def test_urologia_usa_la_regla_de_duplicados_de_ortopedia():
+    pre_rows = [
+        ["F1", "12345", "2026-05-08 08:00:00", "Consulta", 95000, 1],
+        ["F2", "12345", "2026-05-08 14:00:00", "Interconsulta", 70000, 2],
+        ["F3", "12345", "2026-05-08 16:00:00", "Cuidado", 82000, 3],
+        ["F4", "99999", "2026-05-08 08:00:00", "Consulta", 50000, 4],
+    ]
+    pedir_rows = [row[:5] for row in pre_rows]
+
+    de_urologia = UrologiaRules().filter_duplicate_consult_rows(pre_rows, [], pedir_rows, [], _base_headers())
+    de_ortopedia = OrtopediaRules().filter_duplicate_consult_rows(pre_rows, [], pedir_rows, [], _base_headers())
+
+    assert de_urologia == de_ortopedia
+    final_pre, final_pedir, duplicados = de_urologia
+    assert [row[0] for row in final_pre] == ["F1", "F4"]
+    assert [row[0] for row in final_pedir] == ["F1", "F4"]
+    assert [row[0] for row in duplicados] == ["F2", "F3"]
+
+
+def test_urologia_manda_a_duplicados_la_consulta_repetida_del_mismo_dia(tmp_path):
+    input_path = tmp_path / "entrada_urologia.xlsx"
+    output_path = tmp_path / "salida_urologia.xlsx"
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "FACTURADOS"
+    ws.append([
+        "CONTRATO", "NO FAC", "CODIGO PROCEDIMIENTO", "PROCEDIMIENTO", "SALDO",
+        "IDENTIFICACION PACIENTE", "NOMBRE PACIENTE", "FECHA DEL SERVICIO", "ESTADO",
+        "VLR. A AUTORIZAR", "TIPO FAC",
+    ])
+    ws.append(["COOSALUD00225", "200001", "890402", "CONSULTA UROLOGIA", 70000, "555", "PACIENTE", "2026-06-02", "", 0, ""])
+    ws.append(["COOSALUD00225", "200002", "890402", "INTERCONSULTA UROLOGIA", 95000, "555", "PACIENTE", "2026-06-02", "", 0, ""])
+    ws_hosvi = wb.create_sheet("HOSVIREPORT")
+    ws_hosvi.append(["FACTURA", "COD_PROCED"])
+    ws_coosalud = wb.create_sheet("COOSALUD")
+    ws_coosalud.append(["CUPS", "CIRUJANO", "AYUDANTE 2"])
+    ws_coosalud.append(["890402", 100000, 0])
+    wb.save(input_path)
+
+    process_excel(str(input_path), str(output_path), especialidad="urologia", bloquear_si_falta_hosvi=False)
+
+    result = load_workbook(output_path, data_only=False)
+    assert result["DUPLICADOS"].max_row == 2
+    assert result["DUPLICADOS"].cell(2, 2).value == "200001"
+    assert result["PRE"].cell(2, 2).value == "200002"
+    assert result["PRE"].cell(3, 2).value is None
+
