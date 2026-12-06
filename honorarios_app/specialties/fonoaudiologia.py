@@ -9,7 +9,6 @@ class FonoaudiologiaRules(CardiologiaRules):
     """Reglas de Fonoaudiologia, sin dependencia de HOSVIREPORT."""
 
     name = "fonoaudiologia"
-    requires_hosvireport = False
     default_payment_pct = 0.70
     contratos_aplican = {"COOSALUD00125", "COOSALUD00225"}
     tarifa_codigo = "937001"
