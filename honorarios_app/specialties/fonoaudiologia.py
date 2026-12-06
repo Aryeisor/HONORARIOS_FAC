@@ -115,7 +115,7 @@ class FonoaudiologiaRules(CardiologiaRules):
         self, row_values, contrato_value, procedimiento_value, cod_proc_value,
         no_fac_value, saldo_value, tarifario, hosvi_by_fact, hosvi_by_alt,
         ws_original, row_number, col_map, idx_vlr_aut, hosvi_cursor_fact,
-        hosvi_cursor_alt, payment_pct=None,
+        hosvi_cursor_alt, payment_pct=None, hosvi_usados=None,
     ):
         payment_pct = self.default_payment_pct if payment_pct is None else payment_pct
         contract_applies = norm(contrato_value) in self.contratos_aplican

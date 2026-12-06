@@ -1,11 +1,14 @@
 import os
 import sys
 import subprocess
+import queue
+import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from datetime import datetime
 
 from honorarios_app.config.settings import get_specialty_settings, set_specialty_settings
+from honorarios_app.core.errors import HosvireportIncompletoError
 from honorarios_app.core.processor import process_excel
 
 
@@ -26,6 +29,7 @@ class MainWindow:
         except Exception:
             pass
 
+        self._cola_proceso = queue.Queue()
         self.input_var = tk.StringVar()
         self.output_var = tk.StringVar()
         self.specialty_var = tk.StringVar(value="ortopedia")
@@ -812,6 +816,7 @@ class MainWindow:
             f"PEDIR FAC: {self.last_result.pedir_rows}\n"
             f"AMARILLO: {self.last_result.amarillo_rows}\n"
             f"ANULADOS: {self.last_result.anulados_rows}\n"
+            f"DUPLICADOS: {self.last_result.duplicados_rows}\n"
             f"{pct_info}"
         )
 
@@ -884,6 +889,33 @@ class MainWindow:
                 self.log(f"Validación con observaciones. Hojas faltantes: {', '.join(missing)}")
                 return
 
+            avisos = []
+            if specialty in ("ortopedia", "urologia"):
+                self.log("Validando que todos los procedimientos estén en HOSVIREPORT...")
+                self.root.update_idletasks()
+                try:
+                    payment_data = self._build_payment_payload()
+                except Exception:
+                    payment_data = {"mode": "simple", "payment_pct": 0.70}
+                kwargs = dict(
+                    input_path=input_path,
+                    output_path="",
+                    especialidad=specialty,
+                    solo_validar=True,
+                )
+                if payment_data["mode"] == "cardio":
+                    kwargs["payment_cfg"] = payment_data["payment_cfg"]
+                else:
+                    kwargs["payment_pct"] = payment_data["payment_pct"]
+                try:
+                    avisos = process_excel(**kwargs).avisos
+                except HosvireportIncompletoError as e:
+                    self.log("Validación con observaciones: HOSVIREPORT incompleta.")
+                    for f in e.faltantes:
+                        self.log(f"  Falta en HOSVIREPORT -> {f}")
+                    messagebox.showwarning("Validación incompleta: HOSVIREPORT", str(e))
+                    return
+
             messagebox.showinfo(
                 "Validación completada",
                 (
@@ -892,10 +924,14 @@ class MainWindow:
                     "Resultado de la validación:\n"
                     "- Archivo accesible\n"
                     "- Hojas requeridas detectadas\n"
-                    "- Estructura mínima compatible\n\n"
-                    "Puede continuar con el procesamiento."
+                    "- Estructura mínima compatible\n"
+                    + ("- HOSVIREPORT completa para los procedimientos a liquidar\n" if specialty in ("ortopedia", "urologia") else "")
+                    + ("\n" + self._texto_avisos(avisos) + "\n" if avisos else "")
+                    + "\nPuede continuar con el procesamiento."
                 ),
             )
+            for aviso in avisos:
+                self.log(f"AVISO: {aviso}")
             self.log("Validación del archivo completada correctamente.")
 
         except Exception as e:
@@ -947,22 +983,73 @@ class MainWindow:
         self.set_status("Iniciando proceso...", 0)
         self.set_processing_state(True)
 
+        process_kwargs = dict(
+            input_path=input_path,
+            output_path=output_path,
+            especialidad=especialidad,
+            progress_cb=lambda msg, frac: self._cola_proceso.put(("progreso", (msg, frac))),
+        )
+
+        if payment_data["mode"] == "cardio":
+            process_kwargs["payment_cfg"] = payment_data["payment_cfg"]
+        else:
+            process_kwargs["payment_pct"] = payment_data["payment_pct"]
+
+        self._ejecutar_en_hilo(process_kwargs, payment_data, especialidad)
+
+    def _ejecutar_en_hilo(self, process_kwargs, payment_data, especialidad):
+        """Procesa en un hilo aparte para que la ventana no se congele."""
+        def trabajo():
+            try:
+                self._cola_proceso.put(("ok", process_excel(**process_kwargs)))
+            except Exception as e:  # se informa en la ventana principal
+                self._cola_proceso.put(("error", e))
+
+        threading.Thread(target=trabajo, daemon=True).start()
+        self._sondear_cola(payment_data, especialidad)
+
+    def _sondear_cola(self, payment_data, especialidad):
         try:
-            self.root.update()
+            while True:
+                tipo, dato = self._cola_proceso.get_nowait()
+                if tipo == "progreso":
+                    self.update_progress(*dato)
+                elif tipo == "ok":
+                    self._finalizar_proceso(dato, payment_data, especialidad)
+                    return
+                else:
+                    self._error_proceso(dato)
+                    return
+        except queue.Empty:
+            pass
+        self.root.after(100, lambda: self._sondear_cola(payment_data, especialidad))
 
-            process_kwargs = dict(
-                input_path=input_path,
-                output_path=output_path,
-                especialidad=especialidad,
-                progress_cb=self.update_progress,
-            )
+    def _error_proceso(self, e):
+        self.metric_estado.config(text="ERROR")
+        if isinstance(e, HosvireportIncompletoError):
+            self.status_var.set("Liquidación bloqueada: HOSVIREPORT incompleta.")
+            self.log("LIQUIDACIÓN BLOQUEADA: faltan procedimientos en HOSVIREPORT. No se generó archivo.")
+            for f in e.faltantes:
+                self.log(f"  Falta en HOSVIREPORT -> {f}")
+            self.set_processing_state(False)
+            self.metric_estado.config(text="BLOQUEADO")
+            messagebox.showerror("Liquidación bloqueada", str(e))
+            return
+        self.status_var.set("Ocurrió un error durante el proceso.")
+        self.log(f"ERROR: {str(e)}")
+        self.set_processing_state(False)
+        messagebox.showerror(
+            "Procesamiento interrumpido",
+            f"Ocurrió un inconveniente durante la ejecución del módulo.\n\nDetalle técnico:\n{e}"
+        )
 
-            if payment_data["mode"] == "cardio":
-                process_kwargs["payment_cfg"] = payment_data["payment_cfg"]
-            else:
-                process_kwargs["payment_pct"] = payment_data["payment_pct"]
+    def _texto_avisos(self, avisos):
+        if not avisos:
+            return ""
+        return "Avisos (no impiden la liquidación):\n" + "\n".join(f"- {a}" for a in avisos)
 
-            result = process_excel(**process_kwargs)
+    def _finalizar_proceso(self, result, payment_data, especialidad):
+        try:
             self.last_result = result
             current_settings = get_specialty_settings(especialidad)
 
@@ -1046,8 +1133,11 @@ class MainWindow:
             self.log(f"Archivo generado: {result.output_path}")
             self.log(
                 f"Resumen -> PRE: {result.pre_rows} | PEDIR FAC: {result.pedir_rows} | "
-                f"AMARILLO: {result.amarillo_rows} | ANULADOS: {result.anulados_rows}"
+                f"AMARILLO: {result.amarillo_rows} | ANULADOS: {result.anulados_rows} | "
+                f"DUPLICADOS: {result.duplicados_rows}"
             )
+            for aviso in result.avisos:
+                self.log(f"AVISO: {aviso}")
 
             self.metric_pre.config(text=str(result.pre_rows))
             self.metric_pedir.config(text=str(result.pedir_rows))
@@ -1071,19 +1161,16 @@ class MainWindow:
                     f"- Registros en PEDIR FAC: {result.pedir_rows}\n"
                     f"- Registros en AMARILLO: {result.amarillo_rows}\n"
                     f"- Registros en ANULADOS: {result.anulados_rows}\n"
+                    f"- Registros en DUPLICADOS: {result.duplicados_rows}\n"
                     f"- Parámetros usados:\n{pct_info}\n\n"
+                    + (self._texto_avisos(result.avisos) + "\n\n" if result.avisos else "")
+                    +
                     "Puede revisar el resultado desde “Abrir ubicación del archivo” o desde “Abrir último generado”."
                 ),
             )
 
         except Exception as e:
-            self.status_var.set("Ocurrió un error durante el proceso.")
-            self.metric_estado.config(text="ERROR")
-            self.log(f"ERROR: {str(e)}")
-            messagebox.showerror(
-                "Procesamiento interrumpido",
-                f"Ocurrió un inconveniente durante la ejecución del módulo.\n\nDetalle técnico:\n{e}"
-            )
+            self._error_proceso(e)
 
         finally:
             self.set_processing_state(False)

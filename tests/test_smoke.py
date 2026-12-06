@@ -138,7 +138,7 @@ def test_fonoaudiologia_integrates_without_hosvireport(tmp_path):
     )
     result = load_workbook(output_path, data_only=False)
 
-    assert result.sheetnames == ["PRE", "AMARILLO", "PEDIR FAC", "ANULADOS", "DUPLICADOS"]
+    assert result.sheetnames == ["FACTURADOS", "ANULADOS", "AMARILLO", "DUPLICADOS", "PRE", "PEDIR FAC"]
     assert result["PRE"].cell(1, 11).value == "Valor COOSALUD"
     assert result["PRE"].cell(1, 12).value == "65% COOS"
     assert result["PRE"].cell(2, 2).value == "T2"

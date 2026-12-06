@@ -142,7 +142,7 @@ def build_hosvireport(ws, pct_override=None):
         rol = norm(ws.cell(r, col_rol).value) if col_rol else ""
         pct = parse_percent(ws.cell(r, col_pct).value) if col_pct else None
 
-        row_data = {"rol": rol, "pct": pct}
+        row_data = {"rol": rol, "pct": pct, "_id": r, "factura": factura, "cod": codp}
 
         if factura:
             key_fact = (factura, codp)
