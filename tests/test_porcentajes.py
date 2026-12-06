@@ -88,3 +88,13 @@ def test_fachada_de_settings_usa_la_base(tmp_path):
         else:
             os.environ["HONORARIOS_DB"] = anterior
         settings._repositorio = None
+
+
+def test_respaldo_copia_la_base_y_conserva_solo_los_ultimos(tmp_path):
+    repo = _repo(tmp_path)
+    carpeta = tmp_path / "resp"
+    rutas = [repo.respaldar(str(carpeta), conservar=2) for _ in range(4)]
+    archivos = sorted(p.name for p in carpeta.iterdir())
+    assert len(archivos) == 2
+    copia = RepositorioPorcentajes(rutas[-1], porcentajes_iniciales={})
+    assert copia.vigente("ortopedia", "payment_pct") == 0.70

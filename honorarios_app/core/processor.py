@@ -407,6 +407,7 @@ def process_excel(
         anulados_rows=anulados_count,
         duplicados_rows=duplicados_count,
         sheet0_name=ws_original.title,
+        total_pedir=_total_pedir(pedir_rows_final, idx_vlr_aut),
         avisos=avisos,
     )
 
@@ -423,6 +424,18 @@ def process_excel(
     out.save(output_path)
     emit("Listo.", 1.0)
     return result
+
+
+def _total_pedir(filas_pedir, idx_vlr_aut):
+    """Misma suma que el cuadro TOTAL PEDIR FACT del Excel: solo cuenta los valores numéricos."""
+    if not idx_vlr_aut:
+        return 0.0
+    total = 0.0
+    for fila in filas_pedir:
+        valor = fila[idx_vlr_aut - 1] if len(fila) >= idx_vlr_aut else None
+        if isinstance(valor, (int, float)) and not isinstance(valor, bool):
+            total += valor
+    return total
 
 
 def _ordenar_hojas(libro):

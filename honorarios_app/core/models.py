@@ -11,5 +11,7 @@ class ProcessResult:
     anulados_rows: int
     duplicados_rows: int = 0
     sheet0_name: str = ""
+    # Suma de VLR. A AUTORIZAR en PEDIR FAC (lo que muestra TOTAL PEDIR FACT en el Excel).
+    total_pedir: float = 0.0
     # Avisos que no bloquean la liquidación pero la contadora debe ver.
     avisos: List[str] = field(default_factory=list)

@@ -14,7 +14,10 @@ from honorarios_app.config.settings import (
 )
 from honorarios_app.core.errors import HosvireportIncompletoError
 from honorarios_app.core.processor import process_excel
+from honorarios_app.core.verificacion import verificar_archivo
 from honorarios_app.specialties.registro import claves, obtener
+from honorarios_app.ui.componentes import Banner, Segmentado
+from honorarios_app.ui.temas import MODO_CLARO, PALETAS
 
 
 APP_TITLE = "Honorarios Médicos Por Facturado"
@@ -22,19 +25,27 @@ APP_SUBTITLE = "Automatización de liquidación de honorarios por especialidad"
 
 
 class MainWindow:
-    def __init__(self, root):
-        self.root = root
-        self.root.title(APP_TITLE)
-        self.root.geometry("1360x810")
-        self.root.minsize(1000, 620)
-        self.root.configure(bg="#EEF7F5")
+    def __init__(self, root, parent=None, modo=MODO_CLARO):
+        """``parent``: marco donde se dibuja la pantalla de liquidar (lo da el menú lateral).
 
-        try:
-            self.root.state("zoomed")
-        except Exception:
-            pass
+        Sin ``parent`` la pantalla ocupa toda la ventana, como antes.
+        """
+        self.root = root
+        self.parent = parent if parent is not None else root
+        self.paleta = PALETAS[modo]
+        if parent is None:
+            self.root.title(APP_TITLE)
+            self.root.geometry("1360x810")
+            self.root.minsize(1000, 620)
+            try:
+                self.root.state("zoomed")
+            except Exception:
+                pass
 
         self._cola_proceso = queue.Queue()
+        self._cola_verificacion = queue.Queue()
+        self._verificacion_actual = None
+        self._verificando = False
         self.input_var = tk.StringVar()
         self.output_var = tk.StringVar()
         self.specialty_var = tk.StringVar(value="ortopedia")
@@ -55,111 +66,105 @@ class MainWindow:
         self.is_processing = False
         self.last_result = None
 
-        self.main_canvas = None
-        self.scrollable_frame = None
-        self.canvas_window = None
-        self.content = None
-        self.form_card = None
-        self.actions_card = None
-        self.log_card = None
 
         self._configure_styles()
         self._build_ui()
         self._bind_events()
         self._load_specialty_percentage()
         self._toggle_percentage_mode()
-        self._on_root_resize()
 
     def _configure_styles(self):
         style = ttk.Style()
+        p = self.paleta
 
-        try:
-            style.theme_use("clam")
-        except Exception:
-            pass
+        if self.parent is self.root:
+            try:
+                style.theme_use("clam")
+            except Exception:
+                pass
 
-        style.configure("App.TFrame", background="#EEF7F5")
-        style.configure("White.TFrame", background="#FFFFFF")
-        style.configure("Panel.TFrame", background="#F4FBF9")
+        style.configure("App.TFrame", background=p["fondo"])
+        style.configure("White.TFrame", background=p["tarjeta"])
+        style.configure("Panel.TFrame", background=p["panel"])
 
         style.configure(
             "Title.TLabel",
-            background="#EEF7F5",
-            foreground="#0F172A",
-            font=("Segoe UI", 22, "bold"),
+            background=p["fondo"],
+            foreground=p["titulo"],
+            font=("Segoe UI", 18, "bold"),
         )
         style.configure(
             "Subtitle.TLabel",
-            background="#EEF7F5",
-            foreground="#4B5563",
+            background=p["fondo"],
+            foreground=p["subtitulo"],
             font=("Segoe UI", 10),
         )
         style.configure(
             "CardTitle.TLabel",
-            background="#FFFFFF",
-            foreground="#0F172A",
+            background=p["tarjeta"],
+            foreground=p["titulo"],
             font=("Segoe UI", 11, "bold"),
         )
         style.configure(
             "CardText.TLabel",
-            background="#FFFFFF",
-            foreground="#475569",
+            background=p["tarjeta"],
+            foreground=p["texto"],
             font=("Segoe UI", 10),
         )
         style.configure(
             "Field.TLabel",
-            background="#FFFFFF",
-            foreground="#334155",
+            background=p["tarjeta"],
+            foreground=p["campo"],
             font=("Segoe UI", 10),
         )
         style.configure(
             "MetricValue.TLabel",
-            background="#FFFFFF",
-            foreground="#111827",
-            font=("Segoe UI", 18, "bold"),
+            background=p["tarjeta"],
+            foreground=p["metrica_valor"],
+            font=("Segoe UI", 15, "bold"),
         )
         style.configure(
             "MetricLabel.TLabel",
-            background="#FFFFFF",
-            foreground="#64748B",
+            background=p["tarjeta"],
+            foreground=p["metrica_etiqueta"],
             font=("Segoe UI", 9),
         )
         style.configure(
             "Primary.TButton",
             font=("Segoe UI", 10, "bold"),
             padding=10,
-            background="#7BC4B8",
-            foreground="#083344",
+            background=p["primario"],
+            foreground=p["primario_texto"],
         )
         style.map(
             "Primary.TButton",
-            background=[("active", "#6BB7AA"), ("pressed", "#5FA99D")],
-            foreground=[("active", "#083344")],
+            background=[("active", p["primario_hover"]), ("pressed", p["primario_press"])],
+            foreground=[("active", p["primario_texto"])],
         )
 
         style.configure(
             "Secondary.TButton",
             font=("Segoe UI", 10),
             padding=8,
-            background="#DDF3EF",
-            foreground="#0F172A",
+            background=p["secundario"],
+            foreground=p["titulo"],
         )
         style.map(
             "Secondary.TButton",
-            background=[("active", "#C9ECE6"), ("pressed", "#B8E5DE")],
-            foreground=[("active", "#0F172A")],
+            background=[("active", p["secundario_hover"]), ("pressed", p["secundario_press"])],
+            foreground=[("active", p["titulo"])],
         )
 
         style.configure(
             "Status.TLabel",
-            background="#FFFFFF",
-            foreground="#334155",
+            background=p["tarjeta"],
+            foreground=p["campo"],
             font=("Segoe UI", 10),
         )
         style.configure(
             "Hint.TLabel",
-            background="#F4FBF9",
-            foreground="#0F766E",
+            background=p["panel"],
+            foreground=p["hint"],
             font=("Segoe UI", 9),
             padding=10,
         )
@@ -167,110 +172,74 @@ class MainWindow:
         style.configure("TCombobox", padding=5)
         style.configure("Horizontal.TProgressbar", thickness=16)
 
+        style.configure(
+            "Segment.Toolbutton",
+            font=("Segoe UI", 10),
+            padding=(16, 7),
+            background=p["secundario"],
+            foreground=p["titulo"],
+            borderwidth=0,
+            relief="flat",
+            anchor="center",
+        )
+        style.map(
+            "Segment.Toolbutton",
+            background=[("selected", p["primario"]), ("active", p["secundario_hover"])],
+            foreground=[("selected", p["primario_texto"])],
+        )
+        style.configure(
+            "Topic.Toolbutton",
+            font=("Segoe UI", 10),
+            padding=(14, 9),
+            background=p["tarjeta"],
+            foreground=p["titulo"],
+            borderwidth=0,
+            relief="flat",
+            anchor="w",
+        )
+        style.map(
+            "Topic.Toolbutton",
+            background=[("selected", p["primario"]), ("active", p["secundario_hover"])],
+            foreground=[("selected", p["primario_texto"])],
+        )
+
+        style.configure("VerifOk.TLabel", background=p["tarjeta"], foreground=p["ok"], font=("Segoe UI", 10))
+        style.configure("VerifError.TLabel", background=p["tarjeta"], foreground=p["error"], font=("Segoe UI", 10))
+        style.configure("VerifAviso.TLabel", background=p["tarjeta"], foreground=p["aviso"], font=("Segoe UI", 10))
+        style.configure("VerifInfo.TLabel", background=p["tarjeta"], foreground=p["texto"], font=("Segoe UI", 10))
+
+    def aplicar_paleta(self, modo):
+        """Cambia entre modo claro y oscuro sin reconstruir la pantalla."""
+        self.paleta = PALETAS[modo]
+        self._configure_styles()
+        if getattr(self, "banner", None) is not None:
+            self.banner.aplicar_paleta(self.paleta)
+        if getattr(self, "log_text", None) is not None:
+            self.log_text.configure(bg=self.paleta["panel"], fg=self.paleta["titulo"],
+                                    insertbackground=self.paleta["titulo"])
+
     def _build_ui(self):
-        outer = ttk.Frame(self.root, style="App.TFrame")
+        """Una sola columna sin desplazamiento: encabezado, métricas, formulario y bitácora (que ocupa el resto)."""
+        outer = ttk.Frame(self.parent, style="App.TFrame", padding=(20, 14, 20, 14))
         outer.pack(fill="both", expand=True)
+        outer.columnconfigure(0, weight=1)
+        outer.rowconfigure(3, weight=1)
 
-        self.main_canvas = tk.Canvas(
-            outer,
-            bg="#EEF7F5",
-            highlightthickness=0,
-            bd=0
-        )
-        self.main_canvas.pack(side="left", fill="both", expand=True)
-
-        self.v_scroll = ttk.Scrollbar(outer, orient="vertical", command=self.main_canvas.yview)
-        self.v_scroll.pack(side="right", fill="y")
-
-        self.main_canvas.configure(yscrollcommand=self.v_scroll.set)
-
-        self.scrollable_frame = ttk.Frame(self.main_canvas, style="App.TFrame", padding=18)
-        self.canvas_window = self.main_canvas.create_window(
-            (0, 0),
-            window=self.scrollable_frame,
-            anchor="nw"
-        )
-
-        self.scrollable_frame.bind("<Configure>", self._on_frame_configure)
-        self.main_canvas.bind("<Configure>", self._on_canvas_configure)
-
-        self._build_header(self.scrollable_frame)
-        self._build_metrics(self.scrollable_frame)
-
-        self.content = ttk.Frame(self.scrollable_frame, style="App.TFrame")
-        self.content.pack(fill="both", expand=True, pady=(14, 0))
-
-        self.content.columnconfigure(0, weight=3)
-        self.content.columnconfigure(1, weight=1)
-        self.content.rowconfigure(2, weight=1)
-
-        self._build_form_card(self.content)
-        self._build_actions_card(self.content)
-        self._build_log_card(self.content)
-
-        self.root.bind("<Configure>", self._on_root_resize)
-        self._bind_mousewheel()
-
-    def _on_frame_configure(self, event=None):
-        if self.main_canvas is not None:
-            self.main_canvas.configure(scrollregion=self.main_canvas.bbox("all"))
-
-    def _on_canvas_configure(self, event):
-        if self.main_canvas is not None and self.canvas_window is not None:
-            self.main_canvas.itemconfig(self.canvas_window, width=event.width)
-
-    def _bind_mousewheel(self):
-        def _on_mousewheel(event):
-            if self.main_canvas is not None:
-                self.main_canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
-
-        def _on_mousewheel_linux_up(event):
-            if self.main_canvas is not None:
-                self.main_canvas.yview_scroll(-1, "units")
-
-        def _on_mousewheel_linux_down(event):
-            if self.main_canvas is not None:
-                self.main_canvas.yview_scroll(1, "units")
-
-        self.main_canvas.bind_all("<MouseWheel>", _on_mousewheel)
-        self.main_canvas.bind_all("<Button-4>", _on_mousewheel_linux_up)
-        self.main_canvas.bind_all("<Button-5>", _on_mousewheel_linux_down)
-
-    def _on_root_resize(self, event=None):
-        if self.content is None or self.form_card is None or self.actions_card is None or self.log_card is None:
-            return
-
-        width = self.root.winfo_width()
-
-        if width < 1280:
-            self.content.columnconfigure(0, weight=1)
-            self.content.columnconfigure(1, weight=0)
-
-            self.form_card.grid_configure(row=0, column=0, padx=(0, 0), pady=(0, 12), sticky="nsew")
-            self.actions_card.grid_configure(row=1, column=0, padx=(0, 0), pady=(0, 12), sticky="ew")
-            self.log_card.grid_configure(row=2, column=0, columnspan=1, pady=(0, 0), sticky="nsew")
-        else:
-            self.content.columnconfigure(0, weight=3)
-            self.content.columnconfigure(1, weight=1)
-
-            self.form_card.grid_configure(row=0, column=0, padx=(0, 12), pady=(0, 0), sticky="nsew")
-            self.actions_card.grid_configure(row=0, column=1, padx=(0, 0), pady=(0, 0), sticky="nsew")
-            self.log_card.grid_configure(row=1, column=0, columnspan=2, pady=(12, 0), sticky="nsew")
-
-        self.root.after_idle(self._on_frame_configure)
+        self._build_header(outer)
+        self._build_metrics(outer)
+        self._build_form_card(outer)
+        self._build_log_card(outer)
 
     def _build_header(self, parent):
         header = ttk.Frame(parent, style="App.TFrame")
-        header.pack(fill="x")
-
-        ttk.Label(header, text=APP_TITLE, style="Title.TLabel").pack(anchor="w")
-        ttk.Label(header, text=APP_SUBTITLE, style="Subtitle.TLabel").pack(anchor="w", pady=(2, 0))
+        header.grid(row=0, column=0, sticky="ew")
+        ttk.Label(header, text="Liquidar honorarios facturados", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(header, text=APP_SUBTITLE, style="Subtitle.TLabel").pack(anchor="w", pady=(1, 0))
 
     def _build_metrics(self, parent):
         metrics = ttk.Frame(parent, style="App.TFrame")
-        metrics.pack(fill="x", pady=(16, 0))
-
-        metrics.columnconfigure((0, 1, 2, 3), weight=1)
+        metrics.grid(row=1, column=0, sticky="ew", pady=(12, 0))
+        metrics.columnconfigure((0, 1, 2, 3), weight=1, uniform="metrica")
 
         self.metric_specialty = self._create_metric_card(metrics, 0, "Especialidad", "ORTOPEDIA")
         self.metric_pre = self._create_metric_card(metrics, 1, "Registros PRE", "0")
@@ -278,195 +247,108 @@ class MainWindow:
         self.metric_estado = self._create_metric_card(metrics, 3, "Estado del módulo", "LISTO")
 
     def _create_metric_card(self, parent, column, label, value):
-        card = ttk.Frame(parent, style="White.TFrame", padding=14)
+        card = ttk.Frame(parent, style="White.TFrame", padding=(14, 8))
         card.grid(row=0, column=column, sticky="nsew", padx=(0 if column == 0 else 8, 0))
-
         value_lbl = ttk.Label(card, text=value, style="MetricValue.TLabel")
         value_lbl.pack(anchor="w")
-
-        ttk.Label(card, text=label, style="MetricLabel.TLabel").pack(anchor="w", pady=(4, 0))
+        ttk.Label(card, text=label, style="MetricLabel.TLabel").pack(anchor="w", pady=(1, 0))
         return value_lbl
 
     def _build_form_card(self, parent):
-        self.form_card = ttk.Frame(parent, style="White.TFrame", padding=18)
-        self.form_card.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        self.form_card = ttk.Frame(parent, style="White.TFrame", padding=(18, 14))
+        self.form_card.grid(row=2, column=0, sticky="ew", pady=(12, 0))
         card = self.form_card
-
         card.columnconfigure(1, weight=1)
-        card.columnconfigure(2, weight=1)
 
-        ttk.Label(card, text="Parámetros de procesamiento", style="CardTitle.TLabel").grid(
-            row=0, column=0, columnspan=4, sticky="w", pady=(0, 14)
+        ttk.Label(card, text="Especialidad", style="Field.TLabel").grid(row=0, column=0, sticky="w", pady=(0, 6), padx=(0, 12))
+        self.combo_specialty = Segmentado(
+            card,
+            self.specialty_var,
+            [(c, obtener(c).nombre) for c in claves()],
+            comando=self.on_specialty_change,
         )
+        self.combo_specialty.grid(row=0, column=1, columnspan=2, sticky="w", pady=(0, 6))
 
-        ttk.Label(card, text="Especialidad", style="Field.TLabel").grid(row=1, column=0, sticky="w", pady=6)
-
+        # Fila de porcentajes: misma cuadrícula para todas las especialidades
+        # (concepto | base | para esta liquidación), alineada con la columna de los campos de archivo.
+        ttk.Label(card, text="Porcentajes", style="Field.TLabel").grid(
+            row=1, column=0, sticky="nw", pady=(10, 4), padx=(0, 12))
         top_row_frame = ttk.Frame(card, style="White.TFrame")
-        top_row_frame.grid(row=1, column=1, columnspan=3, sticky="ew", pady=6)
+        top_row_frame.grid(row=1, column=1, columnspan=2, sticky="w", pady=(6, 4))
 
-        self.combo_specialty = ttk.Combobox(
-            top_row_frame,
-            textvariable=self.specialty_var,
-            values=claves(),
-            state="readonly",
-            width=22,
-        )
-        self.combo_specialty.grid(row=0, column=0, sticky="w", padx=(0, 14))
+        def fila_pct(marco, fila, concepto, var_base, var_nueva):
+            ttk.Label(marco, text=concepto, style="Field.TLabel", width=20).grid(
+                row=fila, column=0, sticky="w", padx=(0, 12), pady=3)
+            ttk.Label(marco, text="Base", style="Field.TLabel").grid(row=fila, column=1, sticky="w", padx=(0, 6))
+            base = ttk.Entry(marco, textvariable=var_base, width=6, state="readonly")
+            base.grid(row=fila, column=2, sticky="w", padx=(0, 24))
+            ttk.Label(marco, text="Para esta liquidación", style="Field.TLabel").grid(
+                row=fila, column=3, sticky="w", padx=(0, 6))
+            nueva = ttk.Entry(marco, textvariable=var_nueva, width=6)
+            nueva.grid(row=fila, column=4, sticky="w")
+            return base, nueva
 
         self.simple_pct_frame = ttk.Frame(top_row_frame, style="White.TFrame")
-        self.simple_pct_frame.grid(row=0, column=1, sticky="w")
-
-        ttk.Label(self.simple_pct_frame, text="Valor % base", style="Field.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 6))
-        self.entry_base_pct = ttk.Entry(self.simple_pct_frame, textvariable=self.base_pct_var, width=8, state="readonly")
-        self.entry_base_pct.grid(row=0, column=1, sticky="w", padx=(0, 14))
-
-        ttk.Label(self.simple_pct_frame, text="Valor % a actualizar", style="Field.TLabel").grid(row=0, column=2, sticky="w", padx=(0, 6))
-        self.entry_update_pct = ttk.Entry(self.simple_pct_frame, textvariable=self.update_pct_var, width=8)
-        self.entry_update_pct.grid(row=0, column=3, sticky="w")
+        self.simple_pct_frame.grid(row=0, column=0, sticky="w")
+        self.entry_base_pct, self.entry_update_pct = fila_pct(
+            self.simple_pct_frame, 0, "Porcentaje de pago", self.base_pct_var, self.update_pct_var)
 
         self.cardio_pct_frame = ttk.Frame(top_row_frame, style="White.TFrame")
-        self.cardio_pct_frame.grid(row=0, column=1, sticky="w")
+        self.cardio_pct_frame.grid(row=0, column=0, sticky="w")
+        self.entry_base_consulta_pct, self.entry_update_consulta_pct = fila_pct(
+            self.cardio_pct_frame, 0, "Consultas y cuidados", self.base_consulta_pct_var, self.update_consulta_pct_var)
+        self.entry_base_proced_pct, self.entry_update_proced_pct = fila_pct(
+            self.cardio_pct_frame, 1, "Procedimientos", self.base_proced_pct_var, self.update_proced_pct_var)
 
-        ttk.Label(self.cardio_pct_frame, text="% base consultas/cuidados", style="Field.TLabel").grid(row=0, column=0, sticky="w", padx=(0, 6))
-        self.entry_base_consulta_pct = ttk.Entry(
-            self.cardio_pct_frame, textvariable=self.base_consulta_pct_var, width=8, state="readonly"
-        )
-        self.entry_base_consulta_pct.grid(row=0, column=1, sticky="w", padx=(0, 12))
-
-        ttk.Label(self.cardio_pct_frame, text="% actualizar consultas/cuidados", style="Field.TLabel").grid(row=0, column=2, sticky="w", padx=(0, 6))
-        self.entry_update_consulta_pct = ttk.Entry(
-            self.cardio_pct_frame, textvariable=self.update_consulta_pct_var, width=8
-        )
-        self.entry_update_consulta_pct.grid(row=0, column=3, sticky="w", padx=(0, 18))
-
-        ttk.Label(self.cardio_pct_frame, text="% base procedimientos", style="Field.TLabel").grid(row=1, column=0, sticky="w", padx=(0, 6), pady=(8, 0))
-        self.entry_base_proced_pct = ttk.Entry(
-            self.cardio_pct_frame, textvariable=self.base_proced_pct_var, width=8, state="readonly"
-        )
-        self.entry_base_proced_pct.grid(row=1, column=1, sticky="w", padx=(0, 12), pady=(8, 0))
-
-        ttk.Label(self.cardio_pct_frame, text="% actualizar procedimientos", style="Field.TLabel").grid(row=1, column=2, sticky="w", padx=(0, 6), pady=(8, 0))
-        self.entry_update_proced_pct = ttk.Entry(
-            self.cardio_pct_frame, textvariable=self.update_proced_pct_var, width=8
-        )
-        self.entry_update_proced_pct.grid(row=1, column=3, sticky="w", pady=(8, 0))
-
-        ttk.Label(card, text="Archivo de entrada", style="Field.TLabel").grid(row=2, column=0, sticky="w", pady=6)
+        ttk.Label(card, text="Archivo de entrada", style="Field.TLabel").grid(row=2, column=0, sticky="w", pady=5, padx=(0, 12))
         self.entry_input = ttk.Entry(card, textvariable=self.input_var)
-        self.entry_input.grid(row=2, column=1, columnspan=2, sticky="ew", pady=6)
+        self.entry_input.grid(row=2, column=1, sticky="ew", pady=5)
         self.btn_input = ttk.Button(card, text="Buscar archivo", style="Secondary.TButton", command=self.select_input)
-        self.btn_input.grid(row=2, column=3, padx=(8, 0), pady=6)
+        self.btn_input.grid(row=2, column=2, padx=(8, 0), pady=5)
 
-        ttk.Label(card, text="Archivo de salida", style="Field.TLabel").grid(row=3, column=0, sticky="w", pady=6)
+        ttk.Label(card, text="Archivo de salida", style="Field.TLabel").grid(row=3, column=0, sticky="w", pady=5, padx=(0, 12))
         self.entry_output = ttk.Entry(card, textvariable=self.output_var)
-        self.entry_output.grid(row=3, column=1, columnspan=2, sticky="ew", pady=6)
+        self.entry_output.grid(row=3, column=1, sticky="ew", pady=5)
         self.btn_output = ttk.Button(card, text="Guardar como", style="Secondary.TButton", command=self.select_output)
-        self.btn_output.grid(row=3, column=3, padx=(8, 0), pady=6)
+        self.btn_output.grid(row=3, column=2, padx=(8, 0), pady=5)
 
-        hint = (
-            "El sistema sugiere automáticamente el nombre del archivo de salida con el formato "
-            "'PEDIR FAC + especialidad + nombre del archivo de entrada'. "
-            "Los porcentajes base pueden modificarse temporalmente o guardarse como nuevos valores base."
-        )
-        ttk.Label(card, text=hint, style="Hint.TLabel", wraplength=980, justify="left").grid(
-            row=4, column=0, columnspan=4, sticky="ew", pady=(14, 14)
-        )
+        self.banner = Banner(card, self.paleta)
+        self.banner.mostrar("info", "Seleccione un archivo para verificarlo automáticamente.")
+        self.banner.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(8, 8))
 
         buttons = ttk.Frame(card, style="White.TFrame")
-        buttons.grid(row=5, column=0, columnspan=4, sticky="ew")
-        buttons.columnconfigure((0, 1, 2), weight=1)
+        buttons.grid(row=5, column=0, columnspan=3, sticky="ew")
+        buttons.columnconfigure(0, weight=2, uniform="acciones")
+        buttons.columnconfigure((1, 2, 3, 4), weight=1, uniform="acciones")
 
-        self.btn_process = ttk.Button(
-            buttons,
-            text="Procesar archivo",
-            style="Primary.TButton",
-            command=self.process,
-        )
+        self.btn_process = ttk.Button(buttons, text="Procesar archivo", style="Primary.TButton", command=self.process)
         self.btn_process.grid(row=0, column=0, sticky="ew", padx=(0, 8))
-
-        self.btn_clear = ttk.Button(
-            buttons,
-            text="Limpiar formulario",
-            style="Secondary.TButton",
-            command=self.clear_fields,
-        )
+        self.btn_clear = ttk.Button(buttons, text="Limpiar", style="Secondary.TButton", command=self.clear_fields)
         self.btn_clear.grid(row=0, column=1, sticky="ew", padx=4)
-
-        self.btn_open_folder = ttk.Button(
-            buttons,
-            text="Abrir ubicación del archivo",
-            style="Secondary.TButton",
-            command=self.open_output_folder,
-        )
-        self.btn_open_folder.grid(row=0, column=2, sticky="ew", padx=(8, 0))
+        self.btn_open_folder = ttk.Button(buttons, text="Abrir carpeta", style="Secondary.TButton", command=self.open_output_folder)
+        self.btn_open_folder.grid(row=0, column=2, sticky="ew", padx=4)
+        self.btn_open_last = ttk.Button(buttons, text="Abrir último", style="Secondary.TButton", command=self.open_last_generated)
+        self.btn_open_last.grid(row=0, column=3, sticky="ew", padx=4)
+        self.btn_copy_summary = ttk.Button(buttons, text="Copiar resumen", style="Secondary.TButton", command=self.copy_summary)
+        self.btn_copy_summary.grid(row=0, column=4, sticky="ew", padx=(4, 0))
 
         progress_frame = ttk.Frame(card, style="White.TFrame")
-        progress_frame.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(18, 0))
+        progress_frame.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(12, 0))
         progress_frame.columnconfigure(0, weight=1)
-
-        self.progress = ttk.Progressbar(
-            progress_frame,
-            style="Horizontal.TProgressbar",
-            variable=self.progress_var,
-            maximum=100,
-        )
+        self.progress = ttk.Progressbar(progress_frame, style="Horizontal.TProgressbar", variable=self.progress_var, maximum=100)
         self.progress.grid(row=0, column=0, sticky="ew")
-
-        ttk.Label(progress_frame, textvariable=self.status_var, style="Status.TLabel").grid(
-            row=1, column=0, sticky="w", pady=(8, 0)
-        )
-
-    def _build_actions_card(self, parent):
-        self.actions_card = ttk.Frame(parent, style="White.TFrame", padding=18)
-        self.actions_card.grid(row=0, column=1, sticky="nsew")
-        card = self.actions_card
-
-        ttk.Label(card, text="Soporte y consulta", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 12))
-
-        self.btn_help = ttk.Button(card, text="Ayuda de uso", style="Secondary.TButton", command=self.show_help)
-        self.btn_help.pack(fill="x", pady=4)
-
-        self.btn_info = ttk.Button(card, text="Guía del módulo", style="Secondary.TButton", command=self.show_info)
-        self.btn_info.pack(fill="x", pady=4)
-
-        self.btn_manual = ttk.Button(card, text="Manual del módulo", style="Secondary.TButton", command=self.open_manual_pdf)
-        self.btn_manual.pack(fill="x", pady=4)
-
-        self.btn_about = ttk.Button(card, text="Acerca del sistema", style="Secondary.TButton", command=self.show_about)
-        self.btn_about.pack(fill="x", pady=4)
-
-        self.btn_log = ttk.Button(card, text="Ver bitácora", style="Secondary.TButton", command=self.focus_log)
-        self.btn_log.pack(fill="x", pady=4)
-
-        self.btn_report = ttk.Button(card, text="Resumen del proceso", style="Secondary.TButton", command=self.quick_report)
-        self.btn_report.pack(fill="x", pady=4)
-
-        ttk.Separator(card, orient="horizontal").pack(fill="x", pady=14)
-
-        ttk.Label(card, text="Herramientas", style="CardTitle.TLabel").pack(anchor="w", pady=(0, 8))
-
-        self.btn_validate = ttk.Button(card, text="Validar archivo", style="Secondary.TButton", command=self.validate_file)
-        self.btn_validate.pack(fill="x", pady=4)
-
-        self.btn_open_last = ttk.Button(card, text="Abrir último generado", style="Secondary.TButton", command=self.open_last_generated)
-        self.btn_open_last.pack(fill="x", pady=4)
-
-        self.btn_reset_pct = ttk.Button(card, text="Restablecer porcentajes", style="Secondary.TButton", command=self.reset_percentages)
-        self.btn_reset_pct.pack(fill="x", pady=4)
-
-        self.btn_copy_summary = ttk.Button(card, text="Copiar resumen", style="Secondary.TButton", command=self.copy_summary)
-        self.btn_copy_summary.pack(fill="x", pady=4)
+        ttk.Label(progress_frame, textvariable=self.status_var, style="Status.TLabel").grid(row=1, column=0, sticky="w", pady=(6, 0))
 
     def _build_log_card(self, parent):
-        self.log_card = ttk.Frame(parent, style="White.TFrame", padding=18)
-        self.log_card.grid(row=1, column=0, columnspan=2, sticky="nsew", pady=(12, 0))
+        self.log_card = ttk.Frame(parent, style="White.TFrame", padding=(18, 12))
+        self.log_card.grid(row=3, column=0, sticky="nsew", pady=(12, 0))
         card = self.log_card
 
         card.rowconfigure(1, weight=1)
         card.columnconfigure(0, weight=1)
 
         ttk.Label(card, text="Bitácora del sistema", style="CardTitle.TLabel").grid(
-            row=0, column=0, sticky="w", pady=(0, 10)
+            row=0, column=0, sticky="w", pady=(0, 6)
         )
 
         text_frame = ttk.Frame(card, style="White.TFrame")
@@ -479,11 +361,12 @@ class MainWindow:
             text_frame,
             wrap="word",
             font=("Consolas", 10),
-            bg="#F4FBF9",
-            fg="#0F172A",
+            bg=self.paleta["panel"],
+            fg=self.paleta["titulo"],
+            insertbackground=self.paleta["titulo"],
             relief="solid",
             borderwidth=1,
-            height=12,
+            height=5,
         )
         self.log_text.grid(row=0, column=0, sticky="nsew")
 
@@ -496,7 +379,6 @@ class MainWindow:
         self._refresh_metrics()
 
     def _bind_events(self):
-        self.combo_specialty.bind("<<ComboboxSelected>>", self.on_specialty_change)
         self.output_var.trace_add("write", self.on_output_change)
 
     def _toggle_percentage_mode(self):
@@ -535,15 +417,6 @@ class MainWindow:
         except ValueError:
             return []
 
-    def _get_resource_path(self, relative_path: str):
-        if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
-            base_path = sys._MEIPASS
-        else:
-            current_dir = os.path.dirname(os.path.abspath(__file__))
-            base_path = os.path.dirname(current_dir)
-
-        return os.path.join(base_path, relative_path)
-
     def on_specialty_change(self, event=None):
         self._refresh_metrics()
         self._load_specialty_percentage()
@@ -552,6 +425,9 @@ class MainWindow:
         if self.input_var.get().strip() and self.output_auto:
             self.output_var.set(self._suggest_output_path(self.input_var.get().strip()))
             self.log("Nombre de salida actualizado automáticamente por cambio de especialidad.")
+
+        if self.input_var.get().strip():
+            self.verificar_automaticamente()
 
     def on_output_change(self, *args):
         current = self.output_var.get().strip()
@@ -611,7 +487,6 @@ class MainWindow:
         self.log_text.insert("end", f"[{timestamp}] {message}\n")
         self.log_text.see("end")
         self.root.update_idletasks()
-        self._on_frame_configure()
 
     def set_status(self, message, percent=None):
         self.status_var.set(message)
@@ -632,6 +507,51 @@ class MainWindow:
                 self.output_var.set(self._suggest_output_path(path))
                 self.output_auto = True
                 self.log("Se generó automáticamente la ruta de salida sugerida.")
+
+            self.verificar_automaticamente()
+
+    def verificar_automaticamente(self):
+        """Revisa el archivo en segundo plano y muestra el resultado debajo de los campos de archivo."""
+        ruta = self.input_var.get().strip()
+        especialidad = self.specialty_var.get().strip().lower()
+        if not ruta:
+            self._verificacion_actual = None
+            self.banner.mostrar("info", "Seleccione un archivo para verificarlo automáticamente.")
+            return
+
+        clave = (ruta, especialidad)
+        self._verificacion_actual = clave
+        self._verificando = True
+        self.banner.mostrar("info", "Verificando el archivo...")
+
+        def trabajo():
+            try:
+                self._cola_verificacion.put((clave, verificar_archivo(ruta, especialidad)))
+            except Exception as e:
+                self._cola_verificacion.put((clave, e))
+
+        threading.Thread(target=trabajo, daemon=True).start()
+        self.root.after(150, self._sondear_verificacion)
+
+    def _sondear_verificacion(self):
+        try:
+            while True:
+                clave, resultado = self._cola_verificacion.get_nowait()
+                if clave != self._verificacion_actual:
+                    continue  # el usuario cambió de archivo o de especialidad
+                self._verificando = False
+                if isinstance(resultado, Exception):
+                    self.banner.mostrar("error", "No se pudo verificar el archivo.", str(resultado))
+                else:
+                    self.banner.mostrar(resultado.estado, resultado.titulo, resultado.cuerpo())
+                    self.log("Verificación automática: " + resultado.titulo)
+                    for linea in resultado.cuerpo().splitlines():
+                        self.log("  " + linea.strip())
+                return
+        except queue.Empty:
+            pass
+        if self._verificacion_actual is not None and getattr(self, "_verificando", False):
+            self.root.after(150, self._sondear_verificacion)
 
     def select_output(self):
         path = filedialog.asksaveasfilename(
@@ -666,6 +586,7 @@ class MainWindow:
         self.metric_specialty.config(text="ORTOPEDIA")
         self._load_specialty_percentage()
         self._toggle_percentage_mode()
+        self.verificar_automaticamente()
         self.log("El formulario fue restablecido correctamente.")
 
     def open_output_folder(self):
@@ -730,28 +651,6 @@ class MainWindow:
                 f"Ocurrió un inconveniente al intentar abrir el último archivo generado.\n\nDetalle técnico:\n{e}"
             )
 
-    def open_manual_pdf(self):
-        try:
-            manual_path = self._get_resource_path(
-                os.path.join("resources", "manual_usuario_facturados.pdf")
-            )
-
-            if not os.path.exists(manual_path):
-                messagebox.showerror(
-                    "Manual no encontrado",
-                    f"No se encontró el manual en la ruta esperada:\n\n{manual_path}"
-                )
-                return
-
-            os.startfile(manual_path)
-            self.log("Manual de usuario abierto correctamente.")
-
-        except Exception as e:
-            messagebox.showerror(
-                "No fue posible abrir el manual",
-                f"Ocurrió un inconveniente al intentar abrir el manual de usuario.\n\nDetalle técnico:\n{e}"
-            )
-
     def update_progress(self, msg, frac):
         percent = int(max(0.0, min(1.0, frac)) * 100)
         self.set_status(f"{msg} ({percent}%)", percent)
@@ -762,7 +661,7 @@ class MainWindow:
         self.is_processing = processing
         state = "disabled" if processing else "normal"
 
-        self.combo_specialty.configure(state="disabled" if processing else "readonly")
+        self.combo_specialty.configure(state="disabled" if processing else "normal")
         self.entry_input.configure(state=state)
         self.entry_output.configure(state=state)
 
@@ -780,15 +679,7 @@ class MainWindow:
             self.btn_process,
             self.btn_clear,
             self.btn_open_folder,
-            self.btn_help,
-            self.btn_info,
-            self.btn_manual,
-            self.btn_about,
-            self.btn_log,
-            self.btn_report,
-            self.btn_validate,
             self.btn_open_last,
-            self.btn_reset_pct,
             self.btn_copy_summary,
         ):
             btn.configure(state=state)
@@ -840,108 +731,6 @@ class MainWindow:
             "Resumen copiado",
             "El resumen del último proceso fue copiado al portapapeles correctamente.\n\nAhora puede pegarlo en un correo, informe o mensaje interno."
         )
-
-    def reset_percentages(self):
-        self._load_specialty_percentage()
-        self.log("Los porcentajes visibles fueron restablecidos a sus valores base.")
-
-        messagebox.showinfo(
-            "Porcentajes restablecidos",
-            "Los porcentajes visibles del módulo fueron restablecidos a los valores base configurados para la especialidad seleccionada.\n\nNo se realizaron cambios permanentes en la configuración."
-        )
-
-    def validate_file(self):
-        input_path = self.input_var.get().strip()
-        specialty = self.specialty_var.get().strip().lower()
-
-        if not input_path:
-            messagebox.showwarning(
-                "Archivo no seleccionado",
-                "Seleccione primero un archivo de entrada para realizar la validación."
-            )
-            return
-
-        if not os.path.exists(input_path):
-            messagebox.showwarning(
-                "Archivo no encontrado",
-                "El archivo seleccionado no existe o no está disponible en la ruta indicada."
-            )
-            return
-
-        required = self._get_required_sheets_for_specialty(specialty)
-
-        try:
-            import openpyxl
-            wb = openpyxl.load_workbook(input_path, read_only=True, data_only=True)
-            sheetnames = wb.sheetnames
-
-            missing = [s for s in required if s not in sheetnames]
-
-            if missing:
-                messagebox.showwarning(
-                    "Validación incompleta",
-                    (
-                        "Se encontraron observaciones en el archivo seleccionado.\n\n"
-                        f"Especialidad evaluada: {specialty.upper()}\n"
-                        "Hojas requeridas faltantes:\n"
-                        + "\n".join(f"- {x}" for x in missing)
-                        + "\n\nRevise la estructura del archivo antes de procesarlo."
-                    ),
-                )
-                self.log(f"Validación con observaciones. Hojas faltantes: {', '.join(missing)}")
-                return
-
-            avisos = []
-            if obtener(specialty).exige_hosvireport:
-                self.log("Validando que todos los procedimientos estén en HOSVIREPORT...")
-                self.root.update_idletasks()
-                try:
-                    payment_data = self._build_payment_payload()
-                except Exception:
-                    payment_data = {"mode": "simple", "payment_pct": 0.70}
-                kwargs = dict(
-                    input_path=input_path,
-                    output_path="",
-                    especialidad=specialty,
-                    solo_validar=True,
-                )
-                if payment_data["mode"] == "cardio":
-                    kwargs["payment_cfg"] = payment_data["payment_cfg"]
-                else:
-                    kwargs["payment_pct"] = payment_data["payment_pct"]
-                try:
-                    avisos = process_excel(**kwargs).avisos
-                except HosvireportIncompletoError as e:
-                    self.log("Validación con observaciones: HOSVIREPORT incompleta.")
-                    for f in e.faltantes:
-                        self.log(f"  Falta en HOSVIREPORT -> {f}")
-                    messagebox.showwarning("Validación incompleta: HOSVIREPORT", str(e))
-                    return
-
-            messagebox.showinfo(
-                "Validación completada",
-                (
-                    "La estructura general del archivo fue validada correctamente para el módulo de facturados.\n\n"
-                    f"Especialidad evaluada: {specialty.upper()}\n"
-                    "Resultado de la validación:\n"
-                    "- Archivo accesible\n"
-                    "- Hojas requeridas detectadas\n"
-                    "- Estructura mínima compatible\n"
-                    + ("- HOSVIREPORT completa para los procedimientos a liquidar\n" if obtener(specialty).exige_hosvireport else "")
-                    + ("\n" + self._texto_avisos(avisos) + "\n" if avisos else "")
-                    + "\nPuede continuar con el procesamiento."
-                ),
-            )
-            for aviso in avisos:
-                self.log(f"AVISO: {aviso}")
-            self.log("Validación del archivo completada correctamente.")
-
-        except Exception as e:
-            messagebox.showerror(
-                "No fue posible validar el archivo",
-                f"Ocurrió un inconveniente durante la validación del archivo.\n\nDetalle técnico:\n{e}"
-            )
-            self.log(f"ERROR al validar archivo: {e}")
 
     def process(self):
         input_path = self.input_var.get().strip()
@@ -1044,6 +833,7 @@ class MainWindow:
                 amarillo=result.amarillo_rows,
                 anulados=result.anulados_rows,
                 duplicados=result.duplicados_rows,
+                total_app=result.total_pedir,
             )
         except Exception as e:
             self.log(f"No se pudo guardar el registro de la liquidación: {e}")
@@ -1200,85 +990,12 @@ class MainWindow:
         finally:
             self.set_processing_state(False)
 
-    def show_help(self):
-        messagebox.showinfo(
-            "Ayuda de uso del módulo de facturados",
-            (
-                "Este módulo permite procesar archivos de honorarios médicos facturados por especialidad.\n\n"
-                "Pasos recomendados:\n"
-                "1. Seleccione la especialidad correspondiente.\n"
-                "2. Revise los porcentajes base mostrados en pantalla.\n"
-                "3. Ajuste los porcentajes solo si el caso lo requiere.\n"
-                "4. Seleccione el archivo Excel de entrada.\n"
-                "5. Verifique o modifique la ruta de salida.\n"
-                "6. Use “Validar archivo” si desea revisar la estructura antes del proceso.\n"
-                "7. Pulse “Procesar archivo”.\n"
-                "8. Revise la bitácora y el archivo generado."
-            ),
-        )
-
-    def show_info(self):
-        messagebox.showinfo(
-            "Guía del módulo de facturados",
-            (
-                "El módulo de facturados automatiza el análisis y cálculo de honorarios médicos a partir de archivos institucionales en Excel.\n\n"
-                "Especialidades implementadas actualmente:\n"
-                "- Ortopedia\n"
-                "- Urología\n"
-                "- Cardiología\n"
-                "- Fonoaudiología\n\n"
-                "Funciones principales del módulo:\n"
-                "- Lectura de archivos Excel\n"
-                "- Validación básica de hojas requeridas\n"
-                "- Aplicación de reglas de exclusión\n"
-                "- Detección de anulados\n"
-                "- Detección de duplicados, cuando aplique\n"
-                "- Cálculo automático de valores\n"
-                "- Generación de hojas PRE, PEDIR FAC, AMARILLO, ANULADOS y otras según la especialidad"
-            ),
-        )
-
-    def show_about(self):
-        messagebox.showinfo(
-            "Acerca del sistema",
-            (
-                f"{APP_TITLE}\n\n"
-                "Versión de desarrollo\n"
-                "Sistema de automatización para el procesamiento de honorarios médicos por especialidad.\n\n"
-                "Módulo activo:\n"
-                "Facturados\n\n"
-                "Especialidades implementadas actualmente:\n"
-                "- Ortopedia\n"
-                "- Urología\n"
-                "- Cardiología\n"
-                "- Fonoaudiología\n\n"
-                "Tecnologías principales:\n"
-                "- Python\n"
-                "- Tkinter\n"
-                "- OpenPyXL"
-            ),
-        )
-
-    def focus_log(self):
-        self.log_text.focus_set()
-        self.log_text.see("end")
-        self.log("Se abrió la bitácora del sistema para revisión.")
-
-    def quick_report(self):
-        summary = self._build_summary_text()
-
-        if not summary:
-            messagebox.showinfo(
-                "Resumen no disponible",
-                "Todavía no existe un procesamiento finalizado para mostrar."
-            )
-            return
-
-        messagebox.showinfo("Resumen del último proceso", summary)
-        self.log("Se consultó el resumen del último proceso.")
-
 
 def run_app():
-    root = tk.Tk()
-    MainWindow(root)
+    from honorarios_app.ui.shell import AppShell, crear_raiz
+    from honorarios_app.ui.temas import cargar_modo
+
+    modo = cargar_modo()
+    root = crear_raiz(modo)
+    AppShell(root, modo)
     root.mainloop()
