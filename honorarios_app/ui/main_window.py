@@ -12,6 +12,7 @@ from honorarios_app.config.settings import (
     registrar_liquidacion,
     set_specialty_settings,
 )
+from honorarios_app.config.version import APP_VERSION
 from honorarios_app.core.errors import HosvireportIncompletoError
 from honorarios_app.core.observaciones import resumen as resumen_observaciones
 from honorarios_app.core.processor import process_excel
@@ -22,7 +23,7 @@ from honorarios_app.ui.dialogo_observaciones import DialogoObservaciones
 from honorarios_app.ui.temas import MODO_CLARO, PALETAS
 
 
-APP_TITLE = "Honorarios Médicos Por Facturado"
+APP_TITLE = f"Honorarios Médicos Por Facturado  v{APP_VERSION}"
 APP_SUBTITLE = "Automatización de liquidación de honorarios por especialidad"
 
 

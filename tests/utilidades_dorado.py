@@ -51,7 +51,8 @@ def _xlsx(especialidad):
 
 def buscar_entrada(especialidad):
     """Excel de entrada (el que baja de Hosvital con COOSALUD y HOSVIREPORT)."""
-    candidatos = [f for f in _xlsx(especialidad) if not f.upper().startswith("PEDIR FAC")]
+    candidatos = [f for f in _xlsx(especialidad) if not f.upper().startswith("PEDIR FAC")
+                  and "copia" not in f.lower()]  # copias de prueba hechas a mano no son la entrada oficial
     return os.path.join(carpeta(especialidad), candidatos[0]) if candidatos else None
 
 

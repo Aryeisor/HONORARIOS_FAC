@@ -1,11 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
+from PyInstaller.utils.hooks import collect_data_files
 
+# Temas e imágenes de ttkbootstrap (modo claro y oscuro).
+datos_ttk = collect_data_files('ttkbootstrap')
 
 a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('honorarios_app/resources/manual_usuario_facturados.pdf', 'resources')],
+    datas=datos_ttk,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
