@@ -4,6 +4,8 @@ Formato del texto de cada tema: una línea ``## Título`` es un subtítulo, ``- 
 ``1. `` un paso numerado; el resto son párrafos (separados por línea en blanco).
 """
 
+from honorarios_app.config.version import APP_VERSION
+
 TEMAS = [
     (
         "Qué hace la aplicación",
@@ -190,7 +192,7 @@ La bitácora de la pantalla Liquidar guarda lo que hizo la aplicación paso a pa
     ),
     (
         "Acerca del sistema",
-        """Honorarios Médicos Por Facturado
+        f"""Honorarios Médicos Por Facturado — versión {APP_VERSION}
 
 Sistema de automatización para el procesamiento de honorarios médicos facturados por especialidad.
 

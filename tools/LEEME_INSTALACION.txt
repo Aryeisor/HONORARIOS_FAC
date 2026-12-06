@@ -1,0 +1,15 @@
+HONORARIOS FACTURADOS - Instalación
+
+1. Descomprima el archivo .zip en una carpeta fija, por ejemplo C:\HONORARIOS_FACTURADOS
+   (no lo ejecute desde dentro del zip).
+2. Abra la carpeta y haga doble clic en HONORARIOS_FACTURADOS.exe.
+   Si Windows muestra "Windows protegió su PC", pulse "Más información" y luego "Ejecutar de todas formas".
+3. Opcional: clic derecho sobre el .exe > Enviar a > Escritorio (crear acceso directo).
+
+La primera vez la aplicación crea sus datos en %LOCALAPPDATA%\HONORARIOS
+(porcentajes, historial de liquidaciones y preferencias). No hace falta instalar Python ni Excel.
+
+Para actualizar a una versión nueva: cierre la aplicación y reemplace SOLO la carpeta del programa.
+El historial y los porcentajes no se pierden porque viven en %LOCALAPPDATA%\HONORARIOS.
+
+Dentro de la aplicación, el menú Ayuda explica cada pantalla.
