@@ -33,3 +33,9 @@ tmp/
 *.pkg
 *.pyz
 base_library.zip
+
+#User
+tests/datos
+
+# Copias antiguas de herramientas
+.kilo/

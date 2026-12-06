@@ -1,0 +1,154 @@
+{
+  "cardiologia": {
+    "AMARILLO": {
+      "filas_datos": 14,
+      "sumas": {
+        "SALDO": 2366910.0,
+        "VLR. A AUTORIZAR": 2366910.0
+      }
+    },
+    "ANULADOS": {
+      "filas_datos": 10,
+      "sumas": {
+        "SALDO": 0.0,
+        "VLR. A AUTORIZAR": 0.0
+      }
+    },
+    "DUPLICADOS": {
+      "filas_datos": 0,
+      "sumas": {
+        "SALDO": 0.0,
+        "VLR. A AUTORIZAR": 0.0
+      }
+    },
+    "PEDIR FAC": {
+      "filas_datos": 338,
+      "sumas": {
+        "SALDO": 27313418.7,
+        "VLR. A AUTORIZAR": 25417564.24
+      }
+    },
+    "PRE": {
+      "filas_datos": 338,
+      "sumas": {
+        "SALDO": 27313418.7,
+        "TOTAL COOSALUD": 3928410.54,
+        "VLR. A AUTORIZAR": 25417564.24
+      }
+    }
+  },
+  "fonoaudiologia": {
+    "AMARILLO": {
+      "filas_datos": 1,
+      "sumas": {
+        "SALDO": 32200.0,
+        "VLR. A AUTORIZAR": 32200.0
+      }
+    },
+    "ANULADOS": {
+      "filas_datos": 184,
+      "sumas": {
+        "SALDO": 0.0,
+        "VLR. A AUTORIZAR": 0.0
+      }
+    },
+    "DUPLICADOS": {
+      "filas_datos": 0,
+      "sumas": {
+        "SALDO": 0.0,
+        "VLR. A AUTORIZAR": 0.0
+      }
+    },
+    "PEDIR FAC": {
+      "filas_datos": 263,
+      "sumas": {
+        "SALDO": 5182447.0,
+        "VLR. A AUTORIZAR": 4284424.0
+      }
+    },
+    "PRE": {
+      "filas_datos": 263,
+      "sumas": {
+        "SALDO": 5182447.0,
+        "TOTAL COOSALUD": 987567.0,
+        "VLR. A AUTORIZAR": 4284424.0
+      }
+    }
+  },
+  "ortopedia": {
+    "AMARILLO": {
+      "filas_datos": 1,
+      "sumas": {
+        "SALDO": 486500.0,
+        "VLR. A AUTORIZAR": 486500.0
+      }
+    },
+    "ANULADOS": {
+      "filas_datos": 24,
+      "sumas": {
+        "SALDO": 0.0,
+        "VLR. A AUTORIZAR": 0.0
+      }
+    },
+    "DUPLICADOS": {
+      "filas_datos": 2,
+      "sumas": {
+        "SALDO": 87463.0,
+        "VLR. A AUTORIZAR": 87463.0
+      }
+    },
+    "PEDIR FAC": {
+      "filas_datos": 107,
+      "sumas": {
+        "SALDO": 9711808.0,
+        "VLR. A AUTORIZAR": 9480274.6
+      }
+    },
+    "PRE": {
+      "filas_datos": 107,
+      "sumas": {
+        "SALDO": 9711808.0,
+        "TOTAL COOSALUD": 1258488.0,
+        "VLR. A AUTORIZAR": 9480274.6
+      }
+    }
+  },
+  "urologia": {
+    "AMARILLO": {
+      "filas_datos": 6,
+      "sumas": {
+        "SALDO": -730530.0,
+        "VLR. A AUTORIZAR": -730530.0
+      }
+    },
+    "ANULADOS": {
+      "filas_datos": 22,
+      "sumas": {
+        "SALDO": 0.0,
+        "VLR. A AUTORIZAR": 0.0
+      }
+    },
+    "DUPLICADOS": {
+      "filas_datos": 0,
+      "sumas": {
+        "SALDO": 0.0,
+        "VLR. A AUTORIZAR": 0.0
+      }
+    },
+    "PEDIR FAC": {
+      "filas_datos": 119,
+      "sumas": {
+        "SALDO": 70115590.0,
+        "VLR. A AUTORIZAR": 69404454.54
+      }
+    },
+    "PRE": {
+      "filas_datos": 119,
+      "sumas": {
+        "SALDO": 70115590.0,
+        "TOTAL COOSALUD": 5283360.6,
+        "VLR. A AUTORIZAR": 69404454.54
+      }
+    }
+  }
+}
