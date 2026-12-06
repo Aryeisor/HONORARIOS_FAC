@@ -91,7 +91,7 @@ El sistema cuenta con una interfaz que permite:
 
 ## 💾 Configuración persistente
 
-Los porcentajes se guardan automáticamente en: settings.json
+Los porcentajes se guardan automáticamente en la base `porcentajes.db` (carpeta `%LOCALAPPDATA%\HONORARIOS`), con su fecha "vigente desde", el historial de cambios y el registro de los porcentajes usados en cada liquidación. Si existe un `settings.json` de versiones anteriores, sus valores se migran la primera vez.
 
 Esto permite que:
 

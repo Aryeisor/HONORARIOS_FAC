@@ -1,6 +1,6 @@
-import json
 import os
 
+from honorarios_app.core.porcentajes import RepositorioPorcentajes
 from honorarios_app.specialties.registro import ESPECIALIDADES, obtener
 
 DEFAULT_SETTINGS = {clave: dict(e.porcentajes_base) for clave, e in ESPECIALIDADES.items()}
@@ -21,55 +21,41 @@ def get_app_config_dir():
 
 
 CONFIG_DIR = get_app_config_dir()
-SETTINGS_FILE = os.path.join(CONFIG_DIR, "settings.json")
+SETTINGS_FILE = os.path.join(CONFIG_DIR, "settings.json")  # solo se lee, para migrar a la base
+DB_FILE = os.path.join(CONFIG_DIR, "porcentajes.db")
+
+_repositorio = None
 
 
-def ensure_settings_file():
-    os.makedirs(CONFIG_DIR, exist_ok=True)
-    if not os.path.exists(SETTINGS_FILE):
-        save_settings(DEFAULT_SETTINGS)
-
-
-def load_settings():
-    ensure_settings_file()
-
-    try:
-        with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except Exception:
-        data = DEFAULT_SETTINGS.copy()
-
-    # La especialidad retirada no debe sobrevivir en configuraciones antiguas.
-    data.pop("gastroenterologia", None)
-
-    for key, value in DEFAULT_SETTINGS.items():
-        if key not in data:
-            data[key] = value.copy()
-        else:
-            for sub_key, sub_value in value.items():
-                if sub_key not in data[key]:
-                    data[key][sub_key] = sub_value
-
-    return data
-
-
-def save_settings(data):
-    os.makedirs(CONFIG_DIR, exist_ok=True)
-    with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, ensure_ascii=False)
+def get_repositorio() -> RepositorioPorcentajes:
+    """Repositorio de porcentajes. La ruta se puede cambiar con HONORARIOS_DB (pruebas)."""
+    global _repositorio
+    ruta = os.environ.get("HONORARIOS_DB") or DB_FILE
+    if _repositorio is None or _repositorio.ruta_db != ruta:
+        _repositorio = RepositorioPorcentajes(
+            ruta,
+            porcentajes_iniciales=DEFAULT_SETTINGS,
+            ruta_settings_json=SETTINGS_FILE,
+        )
+    return _repositorio
 
 
 def get_specialty_settings(specialty_name: str) -> dict:
-    data = load_settings()
-    return data.get(specialty_name, DEFAULT_SETTINGS.get(specialty_name, {})).copy()
+    """Porcentajes que rigen hoy para la especialidad."""
+    valores = dict(DEFAULT_SETTINGS.get(specialty_name, {}))
+    valores.update(get_repositorio().vigentes(specialty_name))
+    return valores
 
 
-def set_specialty_settings(specialty_name: str, settings_dict: dict):
-    data = load_settings()
-    current = data.get(specialty_name, {}).copy()
-    current.update(settings_dict)
-    data[specialty_name] = current
-    save_settings(data)
+def set_specialty_settings(specialty_name: str, settings_dict: dict, vigente_desde=None):
+    """Guarda nuevos porcentajes base (rigen desde hoy salvo que se indique otra fecha)."""
+    repo = get_repositorio()
+    for concepto, valor in settings_dict.items():
+        repo.cambiar(specialty_name, concepto, valor, vigente_desde=vigente_desde)
+
+
+def registrar_liquidacion(especialidad, porcentajes, **datos):
+    get_repositorio().registrar_liquidacion(especialidad, porcentajes, **datos)
 
 
 def get_specialty_base_pct(specialty_name: str) -> float:

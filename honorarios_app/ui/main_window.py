@@ -7,7 +7,11 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from datetime import datetime
 
-from honorarios_app.config.settings import get_specialty_settings, set_specialty_settings
+from honorarios_app.config.settings import (
+    get_specialty_settings,
+    registrar_liquidacion,
+    set_specialty_settings,
+)
 from honorarios_app.core.errors import HosvireportIncompletoError
 from honorarios_app.core.processor import process_excel
 from honorarios_app.specialties.registro import claves, obtener
@@ -1022,6 +1026,28 @@ class MainWindow:
             pass
         self.root.after(100, lambda: self._sondear_cola(payment_data, especialidad))
 
+    def _registrar_liquidacion(self, result, payment_data, especialidad):
+        """Deja constancia de los porcentajes usados. Si falla, no afecta la liquidación."""
+        try:
+            porcentajes = (
+                dict(payment_data["payment_cfg"])
+                if payment_data["mode"] == "cardio"
+                else {"payment_pct": payment_data["payment_pct"]}
+            )
+            registrar_liquidacion(
+                especialidad,
+                porcentajes,
+                archivo_entrada=self.input_var.get().strip(),
+                archivo_salida=result.output_path,
+                pre=result.pre_rows,
+                pedir=result.pedir_rows,
+                amarillo=result.amarillo_rows,
+                anulados=result.anulados_rows,
+                duplicados=result.duplicados_rows,
+            )
+        except Exception as e:
+            self.log(f"No se pudo guardar el registro de la liquidación: {e}")
+
     def _error_proceso(self, e):
         self.metric_estado.config(text="ERROR")
         if isinstance(e, HosvireportIncompletoError):
@@ -1049,6 +1075,7 @@ class MainWindow:
     def _finalizar_proceso(self, result, payment_data, especialidad):
         try:
             self.last_result = result
+            self._registrar_liquidacion(result, payment_data, especialidad)
             current_settings = get_specialty_settings(especialidad)
 
             if payment_data["mode"] == "cardio":
