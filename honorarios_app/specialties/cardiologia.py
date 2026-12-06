@@ -265,6 +265,7 @@ class CardiologiaRules(SpecialtyBase):
         hosvi_cursor_fact,
         hosvi_cursor_alt,
         payment_cfg=None,
+        hosvi_usados=None,
     ):
         payment_cfg = payment_cfg or {}
         consulta_pct = payment_cfg.get("consulta_pct", self.default_consulta_pct)

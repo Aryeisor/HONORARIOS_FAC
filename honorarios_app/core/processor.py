@@ -1,6 +1,6 @@
 from openpyxl import Workbook
 
-from honorarios_app.core.common import find_header_row, get_col, norm
+from honorarios_app.core.common import find_header_row, get_col, norm, normalize_fac
 from honorarios_app.core.excel_utils import (
     build_hosvireport,
     build_pct_override_if_present,
@@ -8,6 +8,8 @@ from honorarios_app.core.excel_utils import (
     load_excel,
     validate_required_sheets,
 )
+from honorarios_app.core.errors import HosvireportIncompletoError
+from honorarios_app.core.hoja_original import copiar_hoja_original
 from honorarios_app.core.models import ProcessResult
 from honorarios_app.core.output_writer import (
     add_pedir_fact_summary_box,
@@ -16,6 +18,11 @@ from honorarios_app.core.output_writer import (
     style_header,
 )
 from honorarios_app.services.specialty_factory import get_specialty
+
+# Orden fijo de las hojas de salida (Sheet0 va primero y se agrega al final del proceso).
+ORDEN_HOJAS_SALIDA = ["ANULADOS", "AMARILLO", "DUPLICADOS", "PRE", "PEDIR FAC"]
+
+MAX_AVISOS_POR_TIPO = 10
 
 
 def process_excel(
@@ -28,7 +35,17 @@ def process_excel(
     progress_cb=None,
     payment_pct=None,
     payment_cfg=None,
+    bloquear_si_falta_hosvi=True,
+    solo_validar=False,
 ) -> ProcessResult:
+    """Procesa el Excel de entrada y genera el archivo de salida.
+
+    Si la especialidad usa HOSVIREPORT y algún procedimiento de Sheet0 que se va a liquidar
+    no aparece ahí, lanza HosvireportIncompletoError y no escribe ningún archivo
+    (``bloquear_si_falta_hosvi=False`` solo se usa en pruebas).
+    Con ``solo_validar=True`` hace todo el recorrido pero no guarda la salida: sirve para
+    mostrar los bloqueos y avisos antes de liquidar.
+    """
     def emit(msg: str, frac: float):
         if progress_cb:
             try:
@@ -82,6 +99,12 @@ def process_excel(
 
     hosvi_cursor_fact = {}
     hosvi_cursor_alt = {}
+    hosvi_usados = set()
+    hosvi_faltantes = []
+    avisos_rol = []
+    avisos_pct = []
+    amarillo_count = 0
+    anulados_count = 0
 
     emit("Detectando encabezados hoja original...", 0.18)
     header_row, col_map = find_header_row(ws_original, ["CONTR", "FAC", "PROCED", "COD"])
@@ -215,6 +238,7 @@ def process_excel(
             if estado_txt:
                 reason += f" | Estado: {estado_txt}"
             ws_anul.append(values + [reason])
+            anulados_count += 1
             continue
 
         if r in duplicate_rows:
@@ -250,6 +274,7 @@ def process_excel(
         )
         if not ok:
             ws_amar.append(values + [reason])
+            amarillo_count += 1
             continue
 
         row_kwargs = dict(
@@ -268,6 +293,7 @@ def process_excel(
             idx_vlr_aut=idx_vlr_aut,
             hosvi_cursor_fact=hosvi_cursor_fact,
             hosvi_cursor_alt=hosvi_cursor_alt,
+            hosvi_usados=hosvi_usados,
         )
 
         if especialidad == "cardiologia":
@@ -276,6 +302,23 @@ def process_excel(
             row_kwargs["payment_pct"] = payment_cfg.get("payment_pct")
 
         row_result = specialty.process_row(**row_kwargs)
+
+        hosvi_info = row_result.get("hosvi")
+        if hosvi_info:
+            datos_fila = {
+                "fila": r,
+                "factura": normalize_fac(no_fac_val),
+                "identificacion": normalize_fac(id_paciente_val),
+                "paciente": norm(nombre_paciente_val),
+                "codigo": normalize_fac(cod_proc_val),
+                "procedimiento": norm(proc_val),
+            }
+            if hosvi_info.get("faltante"):
+                hosvi_faltantes.append(datos_fila)
+            if hosvi_info.get("rol_no_reconocido"):
+                avisos_rol.append({**datos_fila, "rol": hosvi_info["rol_no_reconocido"]})
+            if hosvi_info.get("pct_inesperado") is not None:
+                avisos_pct.append({**datos_fila, "pct": hosvi_info["pct_inesperado"]})
 
         pre_values = list(values)
         pedir_values = list(values)
@@ -292,6 +335,20 @@ def process_excel(
         else:
             pre_rows_other.append(pre_row)
             pedir_rows_other.append(pedir_values)
+
+    # Bloqueo: un procedimiento a liquidar que no está en HOSVIREPORT saldría mal calculado.
+    if requires_hosvireport and hosvi_faltantes and bloquear_si_falta_hosvi:
+        raise HosvireportIncompletoError(hosvi_faltantes)
+
+    avisos = _armar_avisos(
+        requires_hosvireport,
+        hosvi_faltantes,
+        avisos_rol,
+        avisos_pct,
+        hosvi_by_fact,
+        hosvi_by_alt,
+        hosvi_usados,
+    )
 
     emit("Escribiendo hojas y totales...", 0.88)
 
@@ -342,14 +399,99 @@ def process_excel(
         ws.freeze_panes = "A2"
         autofit_columns(ws)
 
+    duplicados_count = (ws_duplicates.max_row - 1) if ws_duplicates is not None else 0
+
+    result = ProcessResult(
+        output_path="" if solo_validar else output_path,
+        pre_rows=len(pre_rows_final),
+        pedir_rows=len(pedir_rows_final),
+        amarillo_rows=amarillo_count,
+        anulados_rows=anulados_count,
+        duplicados_rows=duplicados_count,
+        sheet0_name=ws_original.title,
+        avisos=avisos,
+    )
+
+    if solo_validar:
+        emit("Revisión terminada.", 1.0)
+        return result
+
+    emit("Copiando hoja original (Sheet0)...", 0.93)
+    _ordenar_hojas(out)
+    copiar_hoja_original(out, input_path, ws_original.title)
+    _dejar_primera_hoja_activa(out)
+
     emit("Guardando archivo...", 0.96)
     out.save(output_path)
     emit("Listo.", 1.0)
+    return result
 
-    return ProcessResult(
-        output_path=output_path,
-        pre_rows=ws_pre.max_row - 1,
-        pedir_rows=ws_pedir.max_row - 1,
-        amarillo_rows=ws_amar.max_row - 1,
-        anulados_rows=ws_anul.max_row - 1,
-    )
+
+def _ordenar_hojas(libro):
+    """Deja las hojas calculadas en el orden fijo: ANULADOS, AMARILLO, DUPLICADOS, PRE, PEDIR FAC."""
+    por_nombre = {ws.title: ws for ws in libro.worksheets}
+    ordenadas = [por_nombre[n] for n in ORDEN_HOJAS_SALIDA if n in por_nombre]
+    otras = [ws for ws in libro.worksheets if ws.title not in ORDEN_HOJAS_SALIDA]
+    # Hojas que no son de la lista (no hay hoy) irían antes de PRE.
+    corte = ordenadas.index(por_nombre["PRE"])
+    libro._sheets = ordenadas[:corte] + otras + ordenadas[corte:]
+
+
+def _dejar_primera_hoja_activa(libro):
+    """Excel abre en Sheet0 y solo esa hoja queda seleccionada (si no, se editan hojas en grupo)."""
+    libro.active = 0
+    for i, ws in enumerate(libro.worksheets):
+        ws.sheet_view.tabSelected = i == 0
+
+
+def _armar_avisos(
+    requires_hosvireport, faltantes, avisos_rol, avisos_pct, hosvi_by_fact, hosvi_by_alt, usados
+):
+    """Avisos que no bloquean la liquidación pero la contadora debe ver antes de usar el archivo."""
+    avisos = []
+    if not requires_hosvireport:
+        return avisos
+
+    def cortar(lineas):
+        extra = len(lineas) - MAX_AVISOS_POR_TIPO
+        lineas = lineas[:MAX_AVISOS_POR_TIPO]
+        if extra > 0:
+            lineas.append(f"... y {extra} más")
+        return lineas
+
+    todos = {}
+    for indice in (hosvi_by_fact, hosvi_by_alt):
+        for lista in indice.values():
+            for registro in lista:
+                todos[registro.get("_id")] = registro
+    sobrantes = [reg for _id, reg in sorted(todos.items(), key=lambda kv: kv[0] or 0) if _id not in usados]
+    if sobrantes:
+        lineas = [
+            f"Factura {r.get('factura') or '(sin factura)'} | Código {r.get('cod')} | Rol {r.get('rol') or '(vacío)'}"
+            for r in sobrantes
+        ]
+        avisos.append(
+            f"HOSVIREPORT trae {len(sobrantes)} registro(s) que no se usaron en Sheet0 "
+            "(se dejan sin pagar):\n" + "\n".join(f"  - {x}" for x in cortar(lineas))
+        )
+
+    if avisos_rol:
+        lineas = [
+            f"Factura {a['factura']} | Código {a['codigo']} | {a['procedimiento']} | Rol {a['rol']}"
+            for a in avisos_rol
+        ]
+        avisos.append(
+            f"{len(avisos_rol)} procedimiento(s) con un rol distinto de Cirujano y Ayudante 2; "
+            "quedan en 0:\n" + "\n".join(f"  - {x}" for x in cortar(lineas))
+        )
+
+    if avisos_pct:
+        lineas = [
+            f"Factura {a['factura']} | Código {a['codigo']} | {a['procedimiento']} | Porcentaje {a['pct']}"
+            for a in avisos_pct
+        ]
+        avisos.append(
+            f"{len(avisos_pct)} procedimiento(s) con un porcentaje no esperado en HOSVIREPORT; "
+            "quedan en 0:\n" + "\n".join(f"  - {x}" for x in cortar(lineas))
+        )
+    return avisos

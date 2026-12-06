@@ -47,7 +47,7 @@ def main(argumentos):
             continue
         destino = ruta_referencia(esp)
         os.makedirs(os.path.dirname(destino), exist_ok=True)
-        generar_salida(esp, destino)
+        generar_salida(esp, destino, bloquear=False)
         libro = abrir(destino)
         metricas[esp] = {nombre: metricas_de(libro[nombre]) for nombre in libro.sheetnames}
         print(f"- {esp}: referencia guardada ({', '.join(libro.sheetnames)})")

@@ -44,112 +44,6 @@ class UrologiaRules(SpecialtyBase):
             "DUPLICADOS": "RAZON DUPLICADO",
         }
 
-    def _detect_anulable_rows_legacy(self, ws_original, header_row, col_map):
-        col_cod_proc = get_col(col_map, "CODIGO PROCEDIMIENTO", "COD PROCEDIMIENTO", "CODIGO PROC", "COD_PROCED", "COD")
-        col_proc = get_col(col_map, "PROCEDIMIENTO")
-        col_saldo = get_col(col_map, "SALDO")
-        col_id_pac = get_col(
-            col_map,
-            "IDENTIFICACION PACIENTE", "IDENTIFICACION_PACIENTE",
-            "ID PACIENTE", "DOC PACIENTE", "DOCUMENTO PACIENTE", "IDENTIFICACION"
-        )
-        col_fecha_serv = get_col(
-            col_map,
-            "FECHA DEL SERVICIO", "FECHA SERVICIO", "FECHA_PROCED", "FECHA PROCED", "FECHA"
-        )
-
-        anulable_rows = set()
-
-        def _safe_date(v):
-            if v is None:
-                return ""
-            return str(v)
-
-        if col_saldo is not None:
-            groups = {}
-
-            for r in range(header_row + 1, ws_original.max_row + 1):
-                cod_proc_val = ws_original.cell(r, col_cod_proc).value
-                proc_val = ws_original.cell(r, col_proc).value if col_proc else ""
-                id_pac_val = ws_original.cell(r, col_id_pac).value if col_id_pac else ""
-                fecha_val = ws_original.cell(r, col_fecha_serv).value if col_fecha_serv else ""
-
-                # IMPORTANTE:
-                # Para anulados NO usar NO FAC, porque puede cambiar por refacturación.
-                key = (
-                    normalize_fac(id_pac_val),
-                    normalize_fac(cod_proc_val),
-                    norm(proc_val),
-                    _safe_date(fecha_val),
-                )
-
-                groups.setdefault(key, []).append({
-                    "row": r,
-                    "saldo": to_number(ws_original.cell(r, col_saldo).value),
-                })
-
-            for _, items in groups.items():
-                if len(items) < 2:
-                    continue
-
-                saldo_sum = sum(it["saldo"] for it in items)
-
-                # Si el neto da 0, se consideran anulados/refacturados
-                if abs(saldo_sum) < 0.01:
-                    for it in items:
-                        anulable_rows.add(it["row"])
-
-        return anulable_rows
-
-    def _detect_duplicate_rows_legacy(self, ws_original, header_row, col_map):
-        col_nombre_pac = (
-            get_col(col_map, "NOMBRE DEL PACIENTE")
-            or get_col(col_map, "NOMBRE PACIENTE")
-            or get_col(col_map, "PACIENTE")
-            or get_col(col_map, "NOMBRE")
-        )
-        col_proc = get_col(col_map, "PROCEDIMIENTO")
-        col_fecha_serv = get_col(
-            col_map,
-            "FECHA DEL SERVICIO", "FECHA SERVICIO", "FECHA_PROCED", "FECHA PROCED", "FECHA"
-        )
-
-        if any(c is None for c in [col_nombre_pac, col_proc, col_fecha_serv]):
-            return {}
-
-        seen = {}
-        duplicate_rows = {}
-
-        def normalize_only_date(value):
-            if value is None:
-                return ""
-            s = str(value).strip()
-            return s.split(" ")[0]
-
-        for r in range(header_row + 1, ws_original.max_row + 1):
-            nombre_pac = norm(ws_original.cell(r, col_nombre_pac).value)
-            procedimiento = norm(ws_original.cell(r, col_proc).value)
-            fecha_serv = normalize_only_date(ws_original.cell(r, col_fecha_serv).value)
-
-            if not nombre_pac or not procedimiento or not fecha_serv:
-                continue
-
-            # SOLO consultas / interconsultas
-            if not self.consulta_re.search(procedimiento):
-                continue
-
-            key = (nombre_pac, procedimiento, fecha_serv)
-
-            if key in seen:
-                duplicate_rows[r] = "Consulta/interconsulta duplicada en la misma fecha del servicio"
-            else:
-                seen[key] = r
-
-        return duplicate_rows
-
-    # Version corregida: prioridad ANULADOS antes que DUPLICADOS.
-    # Esta definicion reemplaza la anterior dentro de la clase sin tocar la
-    # logica de calculo, HOSVIREPORT, tarifas ni porcentajes de Urologia.
     def detect_anulable_rows(self, ws_original, header_row, col_map):
         col_no_fac = get_col(col_map, "NO FAC", "NUM FAC", "NÂ° FAC", "FACTURA")
         col_cod_proc = get_col(col_map, "CODIGO PROCEDIMIENTO", "COD PROCEDIMIENTO", "CODIGO PROC", "COD_PROCED", "COD")
@@ -315,6 +209,7 @@ class UrologiaRules(SpecialtyBase):
         hosvi_by_alt,
         hosvi_cursor_fact,
         hosvi_cursor_alt,
+        hosvi_usados=None,
     ):
         col_id_pac = get_col(
             col_map,
@@ -333,6 +228,7 @@ class UrologiaRules(SpecialtyBase):
 
         rol = ""
         pct = None
+        encontrado = False
 
         key_fact = (factura, cod)
         hos_list = hosvi_by_fact.get(key_fact, [])
@@ -343,6 +239,9 @@ class UrologiaRules(SpecialtyBase):
             hosvi_cursor_fact[key_fact] = pos + 1
             rol = hos.get("rol", "")
             pct = hos.get("pct", None)
+            encontrado = True
+            if hosvi_usados is not None:
+                hosvi_usados.add(hos.get("_id"))
         else:
             key_alt = (doc_pac, cod, fecha_proc)
             hos_list_alt = hosvi_by_alt.get(key_alt, [])
@@ -353,8 +252,11 @@ class UrologiaRules(SpecialtyBase):
                 hosvi_cursor_alt[key_alt] = pos_alt + 1
                 rol = hos.get("rol", "")
                 pct = hos.get("pct", None)
+                encontrado = True
+                if hosvi_usados is not None:
+                    hosvi_usados.add(hos.get("_id"))
 
-        return rol, pct
+        return rol, pct, encontrado
 
     def _get_base_value(self, cod_proc_value, rol, tarifario):
         cod = normalize_fac(cod_proc_value)
@@ -418,6 +320,7 @@ class UrologiaRules(SpecialtyBase):
         hosvi_cursor_fact,
         hosvi_cursor_alt,
         payment_pct=None,
+        hosvi_usados=None,
     ):
         payment_pct = payment_pct if payment_pct is not None else self.default_payment_pct
 
@@ -436,12 +339,13 @@ class UrologiaRules(SpecialtyBase):
         valor_clinica = 0.0
         diff = 0.0
 
+        hosvi_info = None
         obs = "NO APLICA UROLOGIA"
         if contrato in self.contratos_aplican and (is_consulta or is_cuidados):
             obs = "UROLOGIA (consulta/cuidados) - sin cálculo"
 
         if is_uro_proced:
-            rol, pct = self._get_hosvi_match(
+            rol, pct, encontrado = self._get_hosvi_match(
                 no_fac_value=no_fac_value,
                 cod_proc_value=cod_proc_value,
                 ws_original=ws_original,
@@ -451,6 +355,7 @@ class UrologiaRules(SpecialtyBase):
                 hosvi_by_alt=hosvi_by_alt,
                 hosvi_cursor_fact=hosvi_cursor_fact,
                 hosvi_cursor_alt=hosvi_cursor_alt,
+                hosvi_usados=hosvi_usados,
             )
 
             cod = normalize_fac(cod_proc_value)
@@ -459,6 +364,18 @@ class UrologiaRules(SpecialtyBase):
             v_ayd2 = tarifa["ayd2"]
 
             base_val = self._get_base_value(cod_proc_value, rol, tarifario)
+
+            # Datos para el bloqueo y los avisos (no cambian ningún valor calculado).
+            rol_norm = norm(rol)
+            hosvi_info = {
+                "faltante": not encontrado,
+                "rol_no_reconocido": (
+                    rol if encontrado and not (
+                        "CIR" in rol_norm or ("AYUD" in rol_norm and "2" in rol_norm)
+                    ) else ""
+                ),
+                "pct_inesperado": None,
+            }
 
             obs = ""
             if base_val == 0.0:
@@ -470,6 +387,7 @@ class UrologiaRules(SpecialtyBase):
                 b100, b75, b70, b60, b50, total, obs_pct = self._calculate_distribution(base_val, pct)
                 if obs_pct:
                     obs = (obs + " | " if obs else "") + obs_pct
+                    hosvi_info["pct_inesperado"] = pct
 
             valor_clinica = self._calculate_clinic_value(total, payment_pct)
             diff = saldo_val - valor_clinica
@@ -499,4 +417,5 @@ class UrologiaRules(SpecialtyBase):
             "calc_values": calc_values,
             "nuevo_vlr_aut": nuevo_vlr_aut,
             "is_coo_proced": is_uro_proced,
+            "hosvi": hosvi_info,
         }

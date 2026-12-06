@@ -255,6 +255,7 @@ class OrtopediaRules(SpecialtyBase):
         hosvi_by_alt,
         hosvi_cursor_fact,
         hosvi_cursor_alt,
+        hosvi_usados=None,
     ):
         col_id_pac = get_col(
             col_map,
@@ -285,6 +286,7 @@ class OrtopediaRules(SpecialtyBase):
 
         rol = ""
         pct = None
+        encontrado = False
 
         key_fact = (factura, cod)
         hos_list = hosvi_by_fact.get(key_fact, [])
@@ -295,6 +297,9 @@ class OrtopediaRules(SpecialtyBase):
             hosvi_cursor_fact[key_fact] = pos + 1
             rol = hos.get("rol", "")
             pct = hos.get("pct", None)
+            encontrado = True
+            if hosvi_usados is not None:
+                hosvi_usados.add(hos.get("_id"))
         else:
             key_alt = (doc_pac, cod, fecha_proc)
             hos_list_alt = hosvi_by_alt.get(key_alt, [])
@@ -305,8 +310,11 @@ class OrtopediaRules(SpecialtyBase):
                 hosvi_cursor_alt[key_alt] = pos_alt + 1
                 rol = hos.get("rol", "")
                 pct = hos.get("pct", None)
+                encontrado = True
+                if hosvi_usados is not None:
+                    hosvi_usados.add(hos.get("_id"))
 
-        return rol, pct
+        return rol, pct, encontrado
 
     def _get_base_value(self, cod_proc_value, rol, tarifario):
         cod = normalize_fac(cod_proc_value)
@@ -363,6 +371,7 @@ class OrtopediaRules(SpecialtyBase):
         hosvi_cursor_fact,
         hosvi_cursor_alt,
         payment_pct=None,
+        hosvi_usados=None,
     ):
         payment_pct = payment_pct if payment_pct is not None else self.default_payment_pct
 
@@ -381,13 +390,14 @@ class OrtopediaRules(SpecialtyBase):
         valor_clinica = 0.0
         diff = 0.0
 
+        hosvi_info = None
         obs = "NO APLICA ORTOPEDIA"
 
         if contrato in self.contratos_aplican and (is_consulta or is_cuidados):
             obs = "ORTOPEDIA (consulta/cuidados) - sin cálculo"
 
         if is_orto_proced:
-            rol, pct = self._get_hosvi_match(
+            rol, pct, encontrado = self._get_hosvi_match(
                 no_fac_value=no_fac_value,
                 cod_proc_value=cod_proc_value,
                 ws_original=ws_original,
@@ -397,6 +407,7 @@ class OrtopediaRules(SpecialtyBase):
                 hosvi_by_alt=hosvi_by_alt,
                 hosvi_cursor_fact=hosvi_cursor_fact,
                 hosvi_cursor_alt=hosvi_cursor_alt,
+                hosvi_usados=hosvi_usados,
             )
 
             cod = normalize_fac(cod_proc_value)
@@ -405,6 +416,18 @@ class OrtopediaRules(SpecialtyBase):
             v_ayd2 = tarifa["ayd2"]
 
             base_val = self._get_base_value(cod_proc_value, rol, tarifario)
+
+            # Datos para el bloqueo y los avisos (no cambian ningún valor calculado).
+            rol_norm = norm(rol)
+            hosvi_info = {
+                "faltante": not encontrado,
+                "rol_no_reconocido": (
+                    rol if encontrado and not (
+                        "CIR" in rol_norm or ("AYUD" in rol_norm and "2" in rol_norm)
+                    ) else ""
+                ),
+                "pct_inesperado": None,
+            }
 
             obs = ""
             if base_val == 0.0:
@@ -416,6 +439,7 @@ class OrtopediaRules(SpecialtyBase):
                 b100, b75, b70, b60, b50, total, obs_pct = self._calculate_distribution(base_val, pct)
                 if obs_pct:
                     obs = (obs + " | " if obs else "") + obs_pct
+                    hosvi_info["pct_inesperado"] = pct
 
             valor_clinica = self._calculate_clinic_value(total, payment_pct)
             diff = saldo_val - valor_clinica
@@ -445,4 +469,5 @@ class OrtopediaRules(SpecialtyBase):
             "calc_values": calc_values,
             "nuevo_vlr_aut": nuevo_vlr_aut,
             "is_coo_proced": is_orto_proced,
+            "hosvi": hosvi_info,
         }

@@ -65,21 +65,31 @@ def ruta_referencia(especialidad):
     return os.path.join(carpeta(especialidad), "referencia", f"salida_{especialidad}.xlsx")
 
 
-def generar_salida(especialidad, destino=None):
+def generar_salida(especialidad, destino=None, bloquear=True):
     """Corre la app sobre la entrada de la especialidad y devuelve la ruta de la salida."""
     from honorarios_app.core.processor import process_excel
 
     entrada = buscar_entrada(especialidad)
     if destino is None:
         destino = os.path.join(tempfile.mkdtemp(prefix="dorado_"), f"{especialidad}.xlsx")
-    process_excel(input_path=entrada, output_path=destino, especialidad=especialidad)
+    process_excel(
+        input_path=entrada,
+        output_path=destino,
+        especialidad=especialidad,
+        bloquear_si_falta_hosvi=bloquear,
+    )
     return destino
 
 
 def salida_cacheada(especialidad):
-    """La salida se genera una sola vez por corrida de pruebas."""
+    """La salida se genera una sola vez por corrida de pruebas.
+
+    Se genera sin el bloqueo por HOSVIREPORT: el Excel de Urología de ejemplo trae a propósito
+    un procedimiento que falta en HOSVIREPORT y la referencia conserva ese caso. El bloqueo
+    se prueba aparte (tests/test_bloqueo_hosvi.py y test_dorado.py).
+    """
     if especialidad not in _cache_salidas:
-        _cache_salidas[especialidad] = generar_salida(especialidad)
+        _cache_salidas[especialidad] = generar_salida(especialidad, bloquear=False)
     return _cache_salidas[especialidad]
 
 
